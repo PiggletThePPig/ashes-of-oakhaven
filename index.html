@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Ashes of Oakhaven v0.4.10</title>
+    <link rel="stylesheet" href="style.css?v=0.4.10">
+</head>
+<body>
+    <div class="game-layout">
+        <!-- LEFT PANEL: MINIMAL HERO HUD (HOVER ANY ELEMENT FOR IN-DEPTH FORMULAS) -->
+        <div id="mobile-hud-backdrop" class="mobile-hud-backdrop"></div>
+        <aside id="hud-panel" class="panel hud-panel">
+            <div class="mobile-hud-drawer-header">
+                <span>📊 Hero Stats &amp; Equipment</span>
+                <button type="button" id="btn-mobile-close-hud" class="secondary-btn mobile-hud-close-btn">✕ Close</button>
+            </div>
+            <div class="hero-header-card" data-tooltip="hero">
+                <div class="hero-identity">
+                    <span class="hero-avatar" id="hud-hero-avatar-wrap" title="Your Hero">
+                        <canvas id="hud-hero-avatar-canvas" width="44" height="44"></canvas>
+                    </span>
+                    <div>
+                        <div class="hero-name" id="hero-name-display">Wanderer</div>
+                        <div class="hero-subtitle" id="hero-element-subtitle"></div>
+                    </div>
+                </div>
+                <span class="level-badge" id="player-level-badge">Lv. 1</span>
+            </div>
+
+            <!-- Vitals: HP Bar & EXP Bar -->
+            <div class="vitals-card">
+                <div class="bar-group hoverable-info" data-tooltip="hp">
+                    <div class="bar-label-row">
+                        <span>❤️ HP</span>
+                        <span id="player-hp-text">20 / 20</span>
+                    </div>
+                    <div class="progress-track hp-track">
+                        <div id="player-hp-bar" class="progress-fill hp-fill" style="width: 100%;"></div>
+                        <div id="player-shield-bar-1" class="shield-fill shield-fill-1" style="width: 0%;"></div>
+                        <div id="player-shield-bar-2" class="shield-fill shield-fill-2" style="width: 0%;"></div>
+                        <div id="player-shield-bar-3" class="shield-fill shield-fill-3" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <div class="bar-group hoverable-info" data-tooltip="exp">
+                    <div class="bar-label-row">
+                        <span>⭐ EXP</span>
+                        <span id="player-exp-text">0 / 2</span>
+                    </div>
+                    <div class="progress-track exp-track">
+                        <div id="player-exp-bar" class="progress-fill exp-fill" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <div class="vitals-bottom-row">
+                    <div class="gold-row hoverable-info" data-tooltip="gold">
+                        <span>💰 Gold</span>
+                        <strong id="player-gold-text" class="gold-val">0</strong>
+                    </div>
+                    <button type="button" id="btn-use-potion" class="potion-btn hoverable-info" data-tooltip="potion" title="Drink Healing Potion">
+                        🧪 Potions: <strong id="player-potions-count">0</strong>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 6 Core Stats (Combat Left: STR, DEX, INT | Utility Right: CON, CHA, WIZ) -->
+            <div class="stats-section-card">
+                <div class="card-section-header-row">
+                    <div class="card-section-title">Attributes</div>
+                    <button type="button" id="unspent-points-banner" class="unspent-banner" style="display: none;" title="Spend Unspent Stat Points">
+                        <span>🌟 +<strong id="unspent-points-count">1</strong></span>
+                        <span class="unspent-cta">Spend ➔</span>
+                    </button>
+                </div>
+                <div class="six-stats-grid">
+                    <div class="core-stat-item hoverable-info" data-tooltip="stat-str">
+                        <span class="core-stat-label">💪 STR</span>
+                        <span class="core-stat-base" id="stat-base-str" title="Base STR">2</span>
+                        <strong class="core-stat-val" id="stat-val-str">2</strong>
+                    </div>
+                    <div class="core-stat-item hoverable-info" data-tooltip="stat-con">
+                        <span class="core-stat-label">❤️ CON</span>
+                        <span class="core-stat-base" id="stat-base-con" title="Base CON">2</span>
+                        <strong class="core-stat-val" id="stat-val-con">2</strong>
+                    </div>
+                    <div class="core-stat-item hoverable-info" data-tooltip="stat-dex">
+                        <span class="core-stat-label">💨 DEX</span>
+                        <span class="core-stat-base" id="stat-base-dex" title="Base DEX">2</span>
+                        <strong class="core-stat-val" id="stat-val-dex">2</strong>
+                    </div>
+                    <div class="core-stat-item hoverable-info" data-tooltip="stat-cha">
+                        <span class="core-stat-label">✨ CHA</span>
+                        <span class="core-stat-base" id="stat-base-cha" title="Base CHA">1</span>
+                        <strong class="core-stat-val" id="stat-val-cha">1</strong>
+                    </div>
+                    <div class="core-stat-item hoverable-info" data-tooltip="stat-int">
+                        <span class="core-stat-label">🧠 INT</span>
+                        <span class="core-stat-base" id="stat-base-int" title="Base INT">1</span>
+                        <strong class="core-stat-val" id="stat-val-int">1</strong>
+                    </div>
+                    <div class="core-stat-item hoverable-info" data-tooltip="stat-wiz">
+                        <span class="core-stat-label">📘 WIZ</span>
+                        <span class="core-stat-base" id="stat-base-wiz" title="Base WIZ">1</span>
+                        <strong class="core-stat-val" id="stat-val-wiz">1</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Weapon, Armor & Combat Summary (Minimal display; hover for formulas) -->
+            <div class="stats-section-card">
+                <div class="card-section-title">Combat</div>
+                <div class="weapon-box hoverable-info" data-tooltip="weapon">
+                    <span id="weapon-name">👊 Fists</span>
+                    <strong id="stat-atk-range" class="weapon-dmg-badge">2 - 4 Dmg</strong>
+                </div>
+
+                <div class="combat-pills-grid">
+                    <div class="combat-pill hoverable-info" data-tooltip="crit">
+                        <span>🎯 Crit</span>
+                        <strong id="stat-crit-chance">3%</strong>
+                    </div>
+                    <div class="combat-pill hoverable-info" data-tooltip="dodge">
+                        <span>💨 Dodge</span>
+                        <strong id="stat-dodge-chance">4%</strong>
+                    </div>
+                    <div class="combat-pill hoverable-info" data-tooltip="armor">
+                        <span>🛡️ Armor</span>
+                        <strong id="stat-armor-val">0</strong>
+                    </div>
+                    <div class="combat-pill hoverable-info" data-tooltip="magic-armor">
+                        <span>🔮 M.Armor</span>
+                        <strong id="stat-magic-armor-val">0</strong>
+                    </div>
+                </div>
+
+                <!-- Persistent Cross-Fight Average Damage / Tick Counter (Player-facing HUD) -->
+                <div class="dpt-tracker-row hoverable-info" data-tooltip="dpt-tracker">
+                    <div class="dpt-tracker-info">
+                        <div class="dpt-tracker-top">
+                            <span class="dpt-tracker-label">📈 Avg DPT</span>
+                            <strong id="hud-avg-dpt-val" class="dpt-tracker-val">0.0/t</strong>
+                        </div>
+                        <span id="hud-avg-dpt-meta" class="dpt-tracker-meta">0 fights • 0 ticks</span>
+                    </div>
+                    <button type="button" id="btn-reset-avg-dpt" class="dpt-reset-btn" title="Reset Avg DPT Counter">↺</button>
+                </div>
+            </div>
+
+            <!-- All 9 Equipment Slots (Click any slot to open Paper-Doll Inventory Modal) -->
+            <div class="stats-section-card">
+                <div class="card-section-header-row">
+                    <div class="card-section-title">Equipment</div>
+                    <button type="button" id="btn-open-inventory-modal" class="mini-inv-open-btn" title="Open Full Paper-Doll Inventory (I)">🎒 Inventory (I)</button>
+                </div>
+                <div id="equipment-slots-grid" class="equipment-slots-grid"></div>
+                <div id="inventory-bag-section" class="inventory-bag-section" style="display: none;">
+                    <div class="card-section-title">Backpack</div>
+                    <div id="inventory-bag-list" class="inventory-bag-list"></div>
+                </div>
+            </div>
+            <button type="button" id="btn-sell-lesser-potions-hud" class="secondary-btn full-width" style="display: none; font-size: 0.78rem; padding: 6px 8px; flex-shrink: 0;">
+                💰 Sell Lesser Potions
+            </button>
+        </aside>
+
+        <!-- CENTER STAGE: MAP VIEWPORT & MOVEMENT -->
+        <main class="center-stage">
+            <!-- MOBILE-ONLY COMPACT HERO VITALS STRIP (Hidden on Desktop Web) -->
+            <div id="mobile-hud-strip" class="mobile-hud-strip">
+                <button type="button" id="btn-mobile-open-hud" class="mobile-hero-btn" title="Open Full Hero Sheet &amp; Equipment">
+                    <span class="mobile-hero-avatar-wrap">
+                        <canvas id="mobile-hero-avatar-canvas" width="32" height="32"></canvas>
+                    </span>
+                    <span class="mobile-hero-id">
+                        <strong id="mobile-hero-name">Wanderer</strong>
+                        <small id="mobile-hero-level">Lv. 1</small>
+                    </span>
+                    <span id="mobile-hud-unspent-dot" class="mobile-unspent-dot" style="display: none;">+1</span>
+                </button>
+                <div class="mobile-vitals-bars">
+                    <div class="mobile-hp-row">
+                        <div class="progress-track hp-track mobile-hp-track">
+                            <div id="mobile-hp-bar" class="progress-fill hp-fill" style="width: 100%;"></div>
+                            <div id="mobile-shield-bar-1" class="shield-fill shield-fill-1" style="width: 0%;"></div>
+                            <div id="mobile-shield-bar-2" class="shield-fill shield-fill-2" style="width: 0%;"></div>
+                            <div id="mobile-shield-bar-3" class="shield-fill shield-fill-3" style="width: 0%;"></div>
+                        </div>
+                        <span id="mobile-hp-text" class="mobile-hp-text">20/20</span>
+                    </div>
+                    <div class="mobile-exp-meta-row">
+                        <div class="progress-track exp-track mobile-exp-track">
+                            <div id="mobile-exp-bar" class="progress-fill exp-fill" style="width: 0%;"></div>
+                        </div>
+                        <span class="mobile-gold-pill">💰 <strong id="mobile-gold-text">0</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <header class="stage-top-bar">
+                <div class="top-bar-info-group">
+                    <div class="top-bar-item hoverable-info" data-tooltip="biome">
+                        <strong id="current-biome-display" class="biome-tag">🌿 Plains</strong>
+                    </div>
+                    <div class="top-bar-item">
+                        <span class="top-label">Pos:</span>
+                        <strong id="player-coords">(24, 84)</strong>
+                    </div>
+                    <div class="top-bar-item hoverable-info" data-tooltip="boss">
+                        <span class="top-label">Boss:</span>
+                        <strong id="boss-status-text" class="boss-status alive">(12, 94)</strong>
+                    </div>
+                </div>
+                <div class="top-bar-actions">
+                    <button type="button" id="btn-toggle-flight" class="icon-btn flight-btn" style="display: none;" title="Toggle Wings Flight (F)">🪽 Fly (F)</button>
+                    <button type="button" id="btn-open-town" class="icon-btn" style="display: none;" title="Open Town Services">🏘️ Town</button>
+                    <button type="button" id="btn-world-map" class="icon-btn" title="Open World Map (M)">🗺️ Map</button>
+                    <button type="button" id="btn-open-help-guide" class="icon-btn guide-top-btn" title="Open Game Guide & Mechanics Reference">❓ Guide</button>
+                    <div class="audio-control-pill" title="Sound Mute & Volume">
+                        <button type="button" id="btn-sound-toggle" class="icon-btn audio-mute-btn" title="Toggle Sound Mute">🔊</button>
+                        <input type="range" id="sound-volume-slider" class="audio-vol-slider" min="0" max="100" value="80" aria-label="Sound Volume" />
+                    </div>
+                    <button type="button" id="btn-fullscreen-toggle" class="icon-btn" title="Toggle Fullscreen">⛶</button>
+                </div>
+            </header>
+
+            <div id="game-status-banner" class="status-banner world-log-feed">
+                <div class="world-log-line">🌿 Spawned 2 tiles South of Oakhaven at (24, 84). Head North to Town!</div>
+            </div>
+
+            <div class="canvas-wrapper">
+                <canvas id="game-canvas" width="576" height="576"></canvas>
+            </div>
+
+            <div class="controls-bar">
+                <div class="dpad" aria-label="Movement Controls">
+                    <button type="button" id="btn-up" class="dpad-btn" aria-label="Move Up (W / Up Arrow)" title="Move Up (W / ↑)">▲</button>
+                    <div class="dpad-mid">
+                        <button type="button" id="btn-left" class="dpad-btn" aria-label="Move Left (A / Left Arrow)" title="Move Left (A / ←)">◀</button>
+                        <button type="button" id="btn-down" class="dpad-btn" aria-label="Move Down (S / Down Arrow)" title="Move Down (S / ↓)">▼</button>
+                        <button type="button" id="btn-right" class="dpad-btn" aria-label="Move Right (D / Right Arrow)" title="Move Right (D / →)">▶</button>
+                    </div>
+                </div>
+                <div id="controls-actions-grid" class="controls-actions-grid" aria-label="Game Action Controls">
+                    <button type="button" id="btn-ctrl-inv" class="ctrl-action-btn" title="Open Equipment &amp; Inventory (I)">
+                        <span class="ctrl-btn-label">🎒 Inventory</span><kbd class="ctrl-kbd">I</kbd>
+                    </button>
+                    <button type="button" id="btn-ctrl-map" class="ctrl-action-btn" title="Open World Map &amp; Fast Travel (M)">
+                        <span class="ctrl-btn-label">🗺️ Map</span><kbd class="ctrl-kbd">M</kbd>
+                    </button>
+                    <button type="button" id="btn-ctrl-potion" class="ctrl-action-btn ctrl-potion-btn" title="Drink Healing Potion">
+                        <span class="ctrl-btn-label">🧪 Heal (<strong id="ctrl-potions-count">0</strong>)</span>
+                    </button>
+                    <button type="button" id="btn-ctrl-stats" class="ctrl-action-btn ctrl-stats-btn" title="Spend Unspent Stat Points" disabled>
+                        <span class="ctrl-btn-label" id="ctrl-stats-label">🌟 Stats</span>
+                    </button>
+                    <button type="button" id="btn-ctrl-town" class="ctrl-action-btn ctrl-town-btn" title="Enter Town (stand on a Town tile)" disabled>
+                        <span class="ctrl-btn-label">🏘️ Town</span>
+                    </button>
+                    <button type="button" id="btn-ctrl-guide" class="ctrl-action-btn ctrl-guide-btn" title="Open Game Guide &amp; Mechanics">
+                        <span class="ctrl-btn-label">❓ Guide</span>
+                    </button>
+                    <button type="button" id="btn-ctrl-fly" class="ctrl-action-btn ctrl-fly-btn" style="display: none;" title="Toggle Wings Flight (F)">
+                        <span class="ctrl-btn-label" id="ctrl-fly-label">🪽 Fly</span><kbd class="ctrl-kbd">F</kbd>
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- RIGHT PANEL: LIVE ADMIN & BALANCE PLAYTESTING PANEL -->
+        <aside class="panel admin-panel">
+            <div class="admin-panel-header">
+                <h2>🛠️ Balance & Admin Panel <span id="game-version-badge" style="font-size:0.72rem;font-weight:700;color:#94a3b8;margin-left:4px;">v0.4.10</span></h2>
+            </div>
+            <div id="admin-panel-content" class="admin-panel-body"></div>
+        </aside>
+    </div>
+
+    <!-- MODAL 0: CONTINUE SAVED GAME OR START NEW GAME -->
+    <div id="save-resume-modal" class="modal-overlay">
+        <div class="modal-card save-resume-card">
+            <h2>💾 Saved Adventure Found</h2>
+            <p class="modal-desc">Would you like to continue where you left off or start a completely fresh game?</p>
+            <div id="save-resume-summary" class="save-resume-summary"></div>
+            <div class="save-resume-actions">
+                <button type="button" id="btn-continue-save" class="primary-btn full-width">▶ Continue Adventure</button>
+                <button type="button" id="btn-new-game-wipe" class="secondary-btn full-width save-wipe-btn">🗑️ New Game (Wipe Save)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 1: CHARACTER CREATION -->
+    <div id="char-create-modal" class="modal-overlay active">
+        <div class="modal-card char-create-card">
+            <h2>✨ Create Your Hero</h2>
+
+            <div class="char-create-preview-box">
+                <div class="char-preview-stage">
+                    <canvas id="char-create-preview-canvas" width="144" height="128"></canvas>
+                </div>
+                <div id="char-create-traits" class="char-create-traits"></div>
+            </div>
+
+            <div class="char-create-input-group">
+                <label for="hero-name-input">Character Name &amp; Appearance</label>
+                <div class="name-input-row">
+                    <input type="text" id="hero-name-input" placeholder="Enter Hero Name..." maxlength="24" value="Wanderer" />
+                    <button type="button" id="btn-random-name" class="secondary-btn random-name-btn" title="Generate Random Name">🎲 Name</button>
+                    <button type="button" id="btn-random-appearance" class="secondary-btn random-look-btn" title="Randomize Character Appearance">🎲 Look</button>
+                </div>
+            </div>
+
+            <button type="button" id="btn-start-game" class="primary-btn full-width">⚔️ Enter the Plains</button>
+        </div>
+    </div>
+
+    <!-- MODAL 2: COMBAT WINDOW -->
+    <div id="combat-modal" class="modal-overlay">
+        <div class="modal-card combat-window">
+            <div class="combat-header">
+                <h2 id="combat-mob-name">⚔️ Slime</h2>
+                <div class="combat-header-right">
+                    <div id="combat-turn-status" class="combat-turn-status">⏳ Ready...</div>
+                    <div class="combat-speed-group" title="Combat Speed (Hotkeys: 1 / 2 / 4)">
+                        <span class="combat-speed-label">⚡</span>
+                        <button type="button" class="combat-speed-btn active" data-speed="1">1×</button>
+                        <button type="button" class="combat-speed-btn" data-speed="2">2×</button>
+                        <button type="button" class="combat-speed-btn" data-speed="4">4×</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="combat-arena">
+                <!-- Player Card (Hover for Player Combat Breakdown) -->
+                <div id="combat-player-card" class="fighter-card player-fighter hoverable-info" data-tooltip="combat-player">
+                    <div id="combat-player-title" class="fighter-title">You</div>
+                    <div class="fighter-visual-wrap">
+                        <div id="combat-player-visual" class="fighter-canvas-holder"></div>
+                        <div id="player-floating-layer" class="floating-layer"></div>
+                    </div>
+                    <div class="fighter-bar-wrap">
+                        <div class="progress-track hp-track">
+                            <div id="combat-player-hp-bar" class="progress-fill hp-fill" style="width: 100%;"></div>
+                            <div id="combat-player-shield-bar-1" class="shield-fill shield-fill-1" style="width: 0%;"></div>
+                            <div id="combat-player-shield-bar-2" class="shield-fill shield-fill-2" style="width: 0%;"></div>
+                            <div id="combat-player-shield-bar-3" class="shield-fill shield-fill-3" style="width: 0%;"></div>
+                        </div>
+                        <div id="combat-player-hp-text" class="fighter-hp-label">20 / 20 HP</div>
+                    </div>
+                    <div id="player-status-tray" class="mob-status-tray"></div>
+                    <div id="player-attr-proc-bar" class="fighter-proc-bar"></div>
+                </div>
+
+                <div class="arena-vs">VS</div>
+
+                <!-- Enemy Card (Hover for Enemy Stats & Drops) -->
+                <div id="combat-mob-card" class="fighter-card mob-fighter hoverable-info" data-tooltip="combat-mob">
+                    <div id="combat-mob-title" class="fighter-title">Slime</div>
+                    <div class="fighter-visual-wrap">
+                        <div id="combat-mob-visual" class="fighter-canvas-holder"></div>
+                        <div id="mob-floating-layer" class="floating-layer"></div>
+                    </div>
+                    <div class="fighter-bar-wrap">
+                        <div class="progress-track hp-track">
+                            <div id="combat-mob-hp-bar" class="progress-fill mob-hp-fill" style="width: 100%;"></div>
+                        </div>
+                        <div id="combat-mob-hp-text" class="fighter-hp-label">10 / 10 HP</div>
+                    </div>
+                    <div id="mob-status-tray" class="mob-status-tray"></div>
+                    <div id="mob-attr-proc-bar" class="fighter-proc-bar"></div>
+                </div>
+            </div>
+
+            <!-- Live Combat & Build Telemetry (Armor, Magic Dmg, Negated vs. Going Through, DPT, Ticks) -->
+            <div id="combat-telemetry-panel" class="combat-telemetry-panel"></div>
+
+            <div id="combat-log" class="combat-log"></div>
+
+            <div class="combat-actions">
+                <button type="button" id="btn-combat-dummy-heal" class="secondary-btn dummy-action-btn heal" style="display: none;">❤️ Full Heal (H)</button>
+                <button type="button" id="btn-combat-dummy-reset" class="secondary-btn dummy-action-btn reset" style="display: none;">🔄 Reset (R)</button>
+                <button type="button" id="btn-combat-flee" class="secondary-btn">🏃 Flee (F)</button>
+                <button type="button" id="btn-combat-finish" class="primary-btn" style="display: none;">Continue (E)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: QUEUED LEVEL-UP STAT SELECTION -->
+    <div id="level-up-modal" class="modal-overlay">
+        <div class="modal-card level-up-card">
+            <div class="level-up-header">
+                <h2 id="level-up-title">🌟 Level 2!</h2>
+                <span id="level-up-queue-badge" class="queue-badge">+1 Stat Point</span>
+            </div>
+            <p id="level-up-subtitle" class="level-up-subtitle">Spend Stat Point</p>
+            <div id="level-up-stats-grid" class="level-up-stats-grid"></div>
+        </div>
+    </div>
+
+    <!-- MODAL 4: PLAYER DEATH -->
+    <div id="death-modal" class="modal-overlay">
+        <div class="modal-card death-card">
+            <h2>☠️ You Have Fallen</h2>
+            <p id="death-message" class="modal-desc">Your journey has ended.</p>
+            <button type="button" id="btn-new-char-death" class="primary-btn full-width">🆕 Create New Character</button>
+        </div>
+    </div>
+
+    <!-- MODAL 5: WORLD MAP OVERVIEW -->
+    <div id="world-map-modal" class="modal-overlay">
+        <div class="modal-card world-map-card">
+            <div class="combat-header">
+                <h2>🗺️ World Map</h2>
+                <button type="button" id="btn-close-world-map" class="secondary-btn">✕ Close (M)</button>
+            </div>
+            <p class="modal-desc">🟡 Town • 🔴/🟢 Boss • 💎 Shrine • ⚪ Claimed • 🪦 Body • 🔵 You</p>
+            <div id="world-map-shrine-summary" class="world-map-shrine-summary"></div>
+            <div id="world-map-fast-travel-bar" class="fast-travel-bar" style="display: none;"></div>
+            <div class="world-map-canvas-wrap">
+                <canvas id="world-map-canvas" width="555" height="555"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 6: TOWN SERVICES (THE GOODMAN, WEAPONSMITH, ARMORER, MAGICIAN, TRAINING DUMMY) -->
+    <div id="town-modal" class="modal-overlay">
+        <div class="modal-card town-modal-card">
+            <div class="combat-header">
+                <div>
+                    <h2 id="town-modal-title">🏘️ Oakhaven (Plains Town)</h2>
+                    <p id="town-modal-subtitle" class="modal-desc">A peaceful farming hamlet in the sunlit Plains.</p>
+                </div>
+                <button type="button" id="btn-close-town" class="secondary-btn">🚶 Leave Town</button>
+            </div>
+
+            <div id="town-shop-status-bar" class="town-shop-status-bar">
+                <div class="town-gold-pill hoverable-info" data-tooltip="gold">
+                    <span>💰 Your Gold:</span>
+                    <strong id="town-player-gold" class="gold-val">0g</strong>
+                    <span id="town-cha-discount-note" class="town-cha-note">(CHA 1: -2% or -1g)</span>
+                </div>
+                <div class="town-reroll-wrap">
+                    <button type="button" id="btn-town-reroll" class="secondary-btn town-reroll-btn hoverable-info" data-tooltip="stat-cha">
+                        🎲 Reroll Enhancements (<span id="town-rerolls-left">1</span> left)
+                    </button>
+                </div>
+            </div>
+
+            <div id="town-fast-travel-bar" class="fast-travel-bar town-ft-bar" style="display: none;"></div>
+
+            <div id="town-tabs-bar" class="town-tabs-bar">
+                <button type="button" class="town-tab-btn active" data-town-tab="goodman">👨‍🌾 The Goodman</button>
+                <button type="button" class="town-tab-btn" data-town-tab="weaponsmith">⚒️ Weaponsmith</button>
+                <button type="button" class="town-tab-btn" data-town-tab="armorer">🛡️ Armorer</button>
+                <button type="button" class="town-tab-btn" data-town-tab="magician">🔮 Magician</button>
+                <button type="button" id="btn-town-tab-dummy" class="town-tab-btn" data-town-tab="dummy" style="display: none;">🎯 Training Dummy</button>
+            </div>
+
+            <div id="town-tab-content" class="town-tab-content"></div>
+            <div id="town-reroll-summary-banner" class="town-reroll-summary-banner" style="display: none;"></div>
+        </div>
+    </div>
+
+    <!-- MODAL 7: SPECIAL ENCOUNTER REWARD (DJINN WISH / TITAN ANCIENT BLESSING) -->
+    <div id="special-event-modal" class="modal-overlay">
+        <div class="modal-card special-event-card">
+            <h2 id="special-event-title">🧞 The Djinn's Wish</h2>
+            <p id="special-event-desc" class="modal-desc">Choose your reward:</p>
+            <div id="special-event-options" class="special-event-options"></div>
+        </div>
+    </div>
+
+    <!-- MODAL 8: PAPER-DOLL EQUIPMENT & TABBED SLOT INVENTORY -->
+    <div id="inventory-modal" class="modal-overlay">
+        <div class="modal-card inventory-modal-card">
+            <div class="combat-header inv-modal-header">
+                <h2 id="inventory-modal-title">🎒 Equipment &amp; Inventory</h2>
+                <button type="button" id="btn-close-inventory" class="secondary-btn">✕ Close (I / Esc)</button>
+            </div>
+            <div id="inventory-modal-summary" class="inv-header-summary"></div>
+
+            <!-- 9 Slot Tabs -->
+            <div id="inventory-slot-tabs" class="inv-slot-tabs"></div>
+
+            <!-- Two-Column Layout: Paper-Doll Equipped Model (Left) + Active Slot Items (Right) -->
+            <div class="inv-modal-body">
+                <div id="inventory-paperdoll-pane" class="inv-paperdoll-pane"></div>
+                <div id="inventory-slot-items-pane" class="inv-slot-items-pane"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 9: GAME GUIDE & MECHANICS REFERENCE -->
+    <div id="help-guide-modal" class="modal-overlay">
+        <div class="modal-card help-guide-card">
+            <div class="combat-header">
+                <div>
+                    <h2>📖 Game Guide &amp; Mechanics Reference</h2>
+                    <div class="modal-desc" style="font-size:0.8rem;margin-top:2px;">Accessible anytime via <strong>❓ Guide</strong> in the top bar.</div>
+                </div>
+                <button type="button" id="btn-close-help-guide" class="primary-btn" style="padding:7px 14px;font-size:0.84rem;">✕ Close</button>
+            </div>
+
+            <div id="help-guide-tabs" class="help-guide-tabs">
+                <button type="button" class="help-guide-tab-btn active" data-guide-tab="overview">🗺️ World &amp; Flow</button>
+                <button type="button" class="help-guide-tab-btn" data-guide-tab="stats">📊 Stats &amp; Scaling</button>
+                <button type="button" class="help-guide-tab-btn" data-guide-tab="combat">⚔️ Combat &amp; Weapons</button>
+                <button type="button" class="help-guide-tab-btn" data-guide-tab="attributes">✨ Attributes</button>
+                <button type="button" class="help-guide-tab-btn" data-guide-tab="gear">⚒️ Gear &amp; Potions</button>
+            </div>
+
+            <div id="help-guide-body" class="help-guide-body"></div>
+        </div>
+    </div>
+
+    <!-- MODAL 10: ANCIENT DRAGON / FORSAKEN HERO LAIR ENTRY & ASCENSION -->
+    <div id="lair-entry-modal" class="modal-overlay">
+        <div class="modal-card lair-entry-card">
+            <h2 id="lair-entry-title">🐉 Enter the Ancient Dragon's Lair?</h2>
+            <div id="lair-entry-body" class="lair-entry-body"></div>
+            <div id="lair-entry-actions" class="lair-entry-actions"></div>
+        </div>
+    </div>
+
+    <!-- MODAL 11: TRUE ENDING — PEACE RESTORED -->
+    <div id="true-ending-modal" class="modal-overlay">
+        <div class="modal-card true-ending-card">
+            <h2 id="true-ending-title">🕊️ Peace Restored — True Ending</h2>
+            <div id="true-ending-body" class="true-ending-body"></div>
+            <div class="true-ending-actions">
+                <button type="button" id="btn-true-ending-new-game" class="primary-btn full-width">✨ Begin a New Journey (Fresh World)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GLOBAL HOVER INFO BOX (IN-DEPTH DETAILS & FORMULAS) -->
+    <div id="hover-info-box" class="hover-info-box" style="display: none;"></div>
+
+    <script src="audio.js?v=0.4.10"></script>
+    <script src="entity.js?v=0.4.10"></script>
+    <script src="map.js?v=0.4.10"></script>
+    <script src="combat_sprites.js?v=0.4.10"></script>
+    <script src="combat.js?v=0.4.10"></script>
+    <script src="main.js?v=0.4.10"></script>
+</body>
+</html>

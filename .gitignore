@@ -1,0 +1,14 @@
+# Local scratch/dev test scripts
+scratch/
+
+# Packaged release ZIP archives (itch.io builds are pushed via butler)
+release/*.zip
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
+node_modules/
