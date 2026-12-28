@@ -814,15 +814,25 @@ class CombatEngine {
         }
     }
 
+    // Scenery of the region the current enemy belongs to
+    drawBattleBackdrop(ctx, side) {
+        if (!ctx || typeof BattleBackdrop === 'undefined') return;
+        const mob = this.mob;
+        BattleBackdrop.draw(ctx, (mob && (mob.bossBiome || mob.biome)) || 'Plains', !!(mob && mob.isBoss), side);
+    }
+
     renderMobVisual(mob) {
         if (!this.mobVisual || typeof document === 'undefined') return;
         this.mobVisual.innerHTML = '';
         const canvas = document.createElement('canvas');
-        canvas.width = 360;
-        canvas.height = 116;
+        canvas.width = 720;
+        canvas.height = 232;
         this.mobVisual.appendChild(canvas);
         this.mobCanvas = canvas;
         this.mobCtx = canvas.getContext('2d');
+        // Twice the pixels for sharp art; all drawing still uses 360 x 116 units
+        if (this.mobCtx) this.mobCtx.scale(2, 2);
+        this.drawBattleBackdrop(this.mobCtx, 'right');
         if (typeof MonsterSpriteRenderer !== 'undefined' && this.mobCtx) {
             MonsterSpriteRenderer.drawMonster(this.mobCtx, mob, 360, 116, this.combatAnimTick);
         }
@@ -832,11 +842,14 @@ class CombatEngine {
         if (!this.playerVisual || typeof document === 'undefined') return;
         this.playerVisual.innerHTML = '';
         const canvas = document.createElement('canvas');
-        canvas.width = 360;
-        canvas.height = 116;
+        canvas.width = 720;
+        canvas.height = 232;
         this.playerVisual.appendChild(canvas);
         this.playerCanvas = canvas;
         this.playerCtx = canvas.getContext('2d');
+        // Twice the pixels for sharp art; all drawing still uses 360 x 116 units
+        if (this.playerCtx) this.playerCtx.scale(2, 2);
+        this.drawBattleBackdrop(this.playerCtx, 'left');
         if (typeof HeroBattlerRenderer !== 'undefined' && this.playerCtx) {
             HeroBattlerRenderer.drawHero(this.playerCtx, this.player, 360, 116, this.combatAnimTick);
         }
@@ -854,7 +867,8 @@ class CombatEngine {
             }
             if (this.mobCtx && this.mob && typeof MonsterSpriteRenderer !== 'undefined') {
                 this.mobCtx.clearRect(0, 0, 360, 116);
-                MonsterSpriteRenderer.drawMonster(this.mobCtx, this.mob, 360, 116, this.mobAnimTick);
+                this.drawBattleBackdrop(this.mobCtx, 'right');
+                MonsterSpriteRenderer.drawMonster(this.mobCtx, this.mob, 360, 116, this.mobAnimTick, true);
                 if (mobAlive && typeof CombatVFXRenderer !== 'undefined' && typeof CombatVFXRenderer.drawStatusOverlays === 'function') {
                     CombatVFXRenderer.drawStatusOverlays(this.mobCtx, {
                         stunned: (this.mob.stunnedTicks || 0) > 0,
@@ -866,7 +880,8 @@ class CombatEngine {
             }
             if (this.playerCtx && this.player && typeof HeroBattlerRenderer !== 'undefined') {
                 this.playerCtx.clearRect(0, 0, 360, 116);
-                HeroBattlerRenderer.drawHero(this.playerCtx, this.player, 360, 116, this.combatAnimTick);
+                this.drawBattleBackdrop(this.playerCtx, 'left');
+                HeroBattlerRenderer.drawHero(this.playerCtx, this.player, 360, 116, this.combatAnimTick, { reuseKey: 'fight-hero' });
                 if (typeof CombatVFXRenderer !== 'undefined' && typeof CombatVFXRenderer.drawStatusOverlays === 'function') {
                     const pSt = this.playerCombatStatus || {};
                     CombatVFXRenderer.drawStatusOverlays(this.playerCtx, {

@@ -2461,6 +2461,14 @@ body {
     justify-content: center;
 }
 
+.town-vista {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 1px solid rgba(251, 191, 36, 0.28);
+}
+
 .goodman-meta {
     font-size: 0.76rem;
     color: var(--text-muted);

@@ -1,6 +1,8 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.4.10';
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.4.11';
+// Earlier versions whose saves are identical in format. 0.4.11 only changed graphics, so 0.4.10 heroes carry on.
+const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.4.10'];
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -26,6 +28,12 @@ class GameController {
     constructor() {
         this.canvas = document.getElementById('game-canvas');
         this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
+        // On high-density screens (phones, laptops) give the map twice the pixels; game code still draws in 576 x 576 units
+        if (this.ctx && (window.devicePixelRatio || 1) > 1.25) {
+            this.canvas.width = 1152;
+            this.canvas.height = 1152;
+            this.ctx.scale(2, 2);
+        }
 
         this.gameMap = new GameMap(111, 111);
         this.player = new Player(this.gameMap.playerSpawn.x, this.gameMap.playerSpawn.y, 'Wanderer');
@@ -363,8 +371,8 @@ class GameController {
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (!parsed || typeof parsed !== 'object' || !parsed.player) return null;
-            // Ignore saves from any previous (or unversioned) version — start fresh from naming screen!
-            if (parsed.gameVersion !== CURRENT_GAME_VERSION) {
+            // Ignore saves from any incompatible (or unversioned) version — start fresh from naming screen!
+            if (!COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion)) {
                 this.clearSavedGameState();
                 return null;
             }
@@ -380,7 +388,7 @@ class GameController {
             const raw = localStorage.getItem(SAVE_SHOPS_STORAGE_KEY);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
-            if (!parsed || parsed.gameVersion !== CURRENT_GAME_VERSION || !parsed.townShops) {
+            if (!parsed || !COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion) || !parsed.townShops) {
                 return null;
             }
             return parsed.townShops;
@@ -2283,7 +2291,7 @@ class GameController {
                 <div class="goodman-dialogue-box">
                     <div class="goodman-header">
                         <div class="goodman-header-left">
-                            <span class="goodman-avatar">${dlg.isSilentStare ? '😶' : '👨‍🌾'}</span>
+                            <canvas class="goodman-avatar" width="96" height="96"></canvas>
                             <div>
                                 <strong>The Goodman of ${this.gameMap.towns[biome].name}</strong>
                                 <div class="goodman-meta">Fallen Travellers Remembered: ${deaths}</div>
@@ -2296,6 +2304,14 @@ class GameController {
                     ${bodyHtml}
                 </div>
             `;
+
+            const goodmanAvatar = this.townTabContent.querySelector('.goodman-avatar');
+            if (goodmanAvatar && typeof TownArt !== 'undefined') {
+                TownArt.goodman(goodmanAvatar.getContext('2d'), 96, !!dlg.isSilentStare);
+                if (!this.goodmanHelpMode) {
+                    this.townTabContent.querySelector('.goodman-dialogue-box').appendChild(TownArt.vista(biome));
+                }
+            }
 
             const btnGoodmanHelp = document.getElementById('btn-goodman-help');
             if (btnGoodmanHelp) {
@@ -6993,6 +7009,7 @@ class GameController {
     // =========================================================================
     startRenderLoop() {
         this.lastFrameTime = performance.now();
+        if (typeof MapArt !== 'undefined') MapArt.prepare();
         const loop = (now) => {
             const ts = typeof now === 'number' ? now : performance.now();
             const dtSec = Math.min(0.05, Math.max(0.001, (ts - (this.lastFrameTime || ts)) / 1000));
@@ -7003,7 +7020,8 @@ class GameController {
             } else {
                 this.processHeldMovement();
             }
-            if (this.ctx) {
+            // Behind an open window the map is dimmed and blurred, so a slow refresh is enough there
+            if (this.ctx && (this.animTick % 12 === 0 || !this.isAnyModalOpen())) {
                 this.gameMap.render(this.ctx, this.player, this.animTick);
             }
             if (this.charCreateModal && this.charCreateModal.classList.contains('active') && this.charPreviewCtx && typeof HeroBattlerRenderer !== 'undefined') {
