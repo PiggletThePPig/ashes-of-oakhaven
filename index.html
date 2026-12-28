@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Ashes of Oakhaven v0.4.11</title>
-    <link rel="stylesheet" href="style.css?v=0.4.11">
+    <title>Ashes of Oakhaven v0.5.0</title>
+    <link rel="stylesheet" href="style.css?v=0.5.0">
 </head>
 <body>
     <div class="game-layout">
@@ -18,7 +18,7 @@
             <div class="hero-header-card" data-tooltip="hero">
                 <div class="hero-identity">
                     <span class="hero-avatar" id="hud-hero-avatar-wrap" title="Your Hero">
-                        <canvas id="hud-hero-avatar-canvas" width="44" height="44"></canvas>
+                        <canvas id="hud-hero-avatar-canvas" width="88" height="88"></canvas>
                     </span>
                     <div>
                         <div class="hero-name" id="hero-name-display">Wanderer</div>
@@ -159,7 +159,7 @@
                     <div id="inventory-bag-list" class="inventory-bag-list"></div>
                 </div>
             </div>
-            <button type="button" id="btn-sell-lesser-potions-hud" class="secondary-btn full-width" style="display: none; font-size: 0.78rem; padding: 6px 8px; flex-shrink: 0;">
+            <button type="button" id="btn-sell-lesser-potions-hud" class="secondary-btn full-width" style="display: none;font-size: 14px; font-family: var(--type-tall);padding: 6px 8px;flex-shrink: 0;">
                 💰 Sell Lesser Potions
             </button>
         </aside>
@@ -170,7 +170,7 @@
             <div id="mobile-hud-strip" class="mobile-hud-strip">
                 <button type="button" id="btn-mobile-open-hud" class="mobile-hero-btn" title="Open Full Hero Sheet &amp; Equipment">
                     <span class="mobile-hero-avatar-wrap">
-                        <canvas id="mobile-hero-avatar-canvas" width="32" height="32"></canvas>
+                        <canvas id="mobile-hero-avatar-canvas" width="88" height="88"></canvas>
                     </span>
                     <span class="mobile-hero-id">
                         <strong id="mobile-hero-name">Wanderer</strong>
@@ -270,7 +270,7 @@
         <!-- RIGHT PANEL: LIVE ADMIN & BALANCE PLAYTESTING PANEL -->
         <aside class="panel admin-panel">
             <div class="admin-panel-header">
-                <h2>🛠️ Balance & Admin Panel <span id="game-version-badge" style="font-size:0.72rem;font-weight:700;color:#94a3b8;margin-left:4px;">v0.4.11</span></h2>
+                <h2>🛠️ Balance & Admin Panel <span id="game-version-badge" style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;margin-left:4px;">v0.5.0</span></h2>
             </div>
             <div id="admin-panel-content" class="admin-panel-body"></div>
         </aside>
@@ -449,7 +449,7 @@
             <div id="town-fast-travel-bar" class="fast-travel-bar town-ft-bar" style="display: none;"></div>
 
             <div id="town-tabs-bar" class="town-tabs-bar">
-                <button type="button" class="town-tab-btn active" data-town-tab="goodman">👨‍🌾 The Goodman</button>
+                <button type="button" class="town-tab-btn active" data-town-tab="goodman">👨 The Goodman</button>
                 <button type="button" class="town-tab-btn" data-town-tab="weaponsmith">⚒️ Weaponsmith</button>
                 <button type="button" class="town-tab-btn" data-town-tab="armorer">🛡️ Armorer</button>
                 <button type="button" class="town-tab-btn" data-town-tab="magician">🔮 Magician</button>
@@ -496,9 +496,9 @@
             <div class="combat-header">
                 <div>
                     <h2>📖 Game Guide &amp; Mechanics Reference</h2>
-                    <div class="modal-desc" style="font-size:0.8rem;margin-top:2px;">Accessible anytime via <strong>❓ Guide</strong> in the top bar.</div>
+                    <div class="modal-desc" style="font-size: 14px; font-family: var(--type-tall);margin-top:2px;">Accessible anytime via <strong>❓ Guide</strong> in the top bar.</div>
                 </div>
-                <button type="button" id="btn-close-help-guide" class="primary-btn" style="padding:7px 14px;font-size:0.84rem;">✕ Close</button>
+                <button type="button" id="btn-close-help-guide" class="primary-btn" style="padding:7px 14px;font-size: 14px; font-family: var(--type-tall);">✕ Close</button>
             </div>
 
             <div id="help-guide-tabs" class="help-guide-tabs">
@@ -536,11 +536,11 @@
     <!-- GLOBAL HOVER INFO BOX (IN-DEPTH DETAILS & FORMULAS) -->
     <div id="hover-info-box" class="hover-info-box" style="display: none;"></div>
 
-    <script src="audio.js?v=0.4.11"></script>
-    <script src="entity.js?v=0.4.11"></script>
-    <script src="map.js?v=0.4.11"></script>
-    <script src="combat_sprites.js?v=0.4.11"></script>
-    <script src="combat.js?v=0.4.11"></script>
-    <script src="main.js?v=0.4.11"></script>
+    <script src="audio.js?v=0.5.0"></script>
+    <script src="entity.js?v=0.5.0"></script>
+    <script src="map.js?v=0.5.0"></script>
+    <script src="combat_sprites.js?v=0.5.0"></script>
+    <script src="combat.js?v=0.5.0"></script>
+    <script src="main.js?v=0.5.0"></script>
 </body>
 </html>

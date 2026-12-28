@@ -647,6 +647,11 @@ class CombatEngine {
     }
 
     addVfx(type, target = 'mob', duration = 20) {
+        if (type === 'slash' || type === 'crit') this.animateFighter(target, 'hit');
+        if (type === 'dodge' || type === 'block') {
+            this.animateFighter(target, type);
+            if (typeof window !== 'undefined' && window.soundManager) type === 'block' ? window.soundManager.playBlock() : target === 'mob' && window.soundManager.playDodge();
+        }
         // Plain background slash stays lightly jittered near the sprite and does not crowd out icon slots
         if (type === 'slash') {
             this.activeVfx.push({
@@ -814,100 +819,105 @@ class CombatEngine {
         }
     }
 
-    // Scenery of the region the current enemy belongs to
-    drawBattleBackdrop(ctx, side) {
-        if (!ctx || typeof BattleBackdrop === 'undefined') return;
-        const mob = this.mob;
-        BattleBackdrop.draw(ctx, (mob && (mob.bossBiome || mob.biome)) || 'Plains', !!(mob && mob.isBoss), side);
+    // =========================================================================
+    // FIGHT ANIMATION (looks only: never touches timing, damage or rolls)
+    // Each fighter plays a short queue of movements, then goes back to idling
+    // =========================================================================
+    static MOVES = { enter: 460, attack: 470, hit: 200, dodge: 300, block: 260, death: 560, leave: 340 };
+
+    animateFighter(side, name) {
+        if (!this.fighters) return;
+        const F = this.fighters[side], now = performance.now();
+        if (name === 'death' || name === 'leave') { F.queue = [{ name, start: now }]; return; }
+        const last = F.queue[F.queue.length - 1];
+        if (last && (last.name === 'death' || last.name === 'leave' || last.name === name && !last.start)) return;
+        // A blow lands as the other side's swing reaches them
+        const other = this.fighters[side === 'mob' ? 'player' : 'mob'].queue.find(m => m.name === 'attack');
+        const wait = name !== 'attack' && other ? 150 / this.speedMultiplier : 0;
+        if (F.queue.length < 3) F.queue.push({ name, start: 0, notBefore: now + wait });
     }
 
-    renderMobVisual(mob) {
-        if (!this.mobVisual || typeof document === 'undefined') return;
-        this.mobVisual.innerHTML = '';
-        const canvas = document.createElement('canvas');
-        canvas.width = 720;
-        canvas.height = 232;
-        this.mobVisual.appendChild(canvas);
-        this.mobCanvas = canvas;
-        this.mobCtx = canvas.getContext('2d');
-        // Twice the pixels for sharp art; all drawing still uses 360 x 116 units
-        if (this.mobCtx) this.mobCtx.scale(2, 2);
-        this.drawBattleBackdrop(this.mobCtx, 'right');
-        if (typeof MonsterSpriteRenderer !== 'undefined' && this.mobCtx) {
-            MonsterSpriteRenderer.drawMonster(this.mobCtx, mob, 360, 116, this.combatAnimTick);
+    // Current movement of one fighter: [animation, frame, sideways shift]
+    fighterPose(side, now) {
+        const F = this.fighters[side], hero = side === 'player' || (this.mob && (this.mob.isForsakenHero || this.mob.id === 'forsaken_hero')), idle = Math.floor(now / (hero ? 170 : 210)), away = side === 'mob' ? 1 : -1;
+        while (F.queue.length) {
+            const m = F.queue[0];
+            if (!m.start) { if (now < m.notBefore) break; m.start = now; }
+            const long = CombatEngine.MOVES[m.name] / (m.name === 'death' || m.name === 'leave' ? 1 : this.speedMultiplier), t = (now - m.start) / long;
+            if (t >= 1 && m.name === 'death') return ['death', hero ? 4 : 5, 0];
+            if (t >= 1 && m.name === 'leave') return ['gone', 0, 0];
+            if (t >= 1) { F.queue.shift(); continue; }
+            const name = m.name === 'enter' || m.name === 'leave' ? 'walk' : m.name;
+            const frames = (hero ? HeroSprite : CreatureArt).FRAMES[name], f = name === 'walk' ? Math.floor((now - m.start) / 85) % 4 : Math.min(frames - 1, Math.floor(t * frames));
+            return [name, f, m.name === 'enter' ? Math.round((1 - t) * 58) * away : m.name === 'leave' ? Math.round(t * 80) * away : 0];
         }
+        if (side === 'player' && this.combatFinished && this.mob && this.mob.currentHp <= 0) return ['cheer', Math.floor(now / 260) % 2, 0];
+        return ['idle', idle % (hero ? 8 : 4), 0];
+    }
+
+    // One 144 x 64 picture per fighter, enlarged in a single step so all pixels match
+    setUpStage(holder) {
+        holder.innerHTML = '';
+        const canvas = document.createElement('canvas'), small = document.createElement('canvas');
+        canvas.width = SCENE.W * 5; canvas.height = SCENE.H * 5;
+        small.width = SCENE.W; small.height = SCENE.H;
+        holder.appendChild(canvas);
+        return { canvas, ctx: canvas.getContext('2d'), small, g: small.getContext('2d') };
+    }
+
+    renderMobVisual() {
+        if (!this.mobVisual || typeof document === 'undefined' || typeof BattleScene === 'undefined') return;
+        this.mobStage = this.setUpStage(this.mobVisual);
     }
 
     renderPlayerVisual() {
-        if (!this.playerVisual || typeof document === 'undefined') return;
-        this.playerVisual.innerHTML = '';
-        const canvas = document.createElement('canvas');
-        canvas.width = 720;
-        canvas.height = 232;
-        this.playerVisual.appendChild(canvas);
-        this.playerCanvas = canvas;
-        this.playerCtx = canvas.getContext('2d');
-        // Twice the pixels for sharp art; all drawing still uses 360 x 116 units
-        if (this.playerCtx) this.playerCtx.scale(2, 2);
-        this.drawBattleBackdrop(this.playerCtx, 'left');
-        if (typeof HeroBattlerRenderer !== 'undefined' && this.playerCtx) {
-            HeroBattlerRenderer.drawHero(this.playerCtx, this.player, 360, 116, this.combatAnimTick);
+        if (!this.playerVisual || typeof document === 'undefined' || typeof BattleScene === 'undefined') return;
+        this.playerStage = this.setUpStage(this.playerVisual);
+        const enter = () => ({ queue: [{ name: 'enter', start: performance.now() }] });
+        this.fighters = { player: enter(), mob: enter() };
+    }
+
+    drawStage(side, now) {
+        const stage = side === 'mob' ? this.mobStage : this.playerStage, mob = this.mob;
+        if (!stage || !stage.g || !mob || !this.player || !this.fighters) return;
+        const g = stage.g, [anim, f, x] = this.fighterPose(side, now), tick = this.combatAnimTick;
+        BattleBackdrop.draw(g, mob.bossBiome || mob.biome || 'Plains', !!mob.isBoss, side === 'mob' ? 'right' : 'left');
+        if (side === 'mob') {
+            if (anim !== 'gone') BattleScene.mob(g, mob, anim, f, x, tick);
+            if (anim !== 'death') CombatVFXRenderer.drawStatus(g, {
+                stunned: (mob.stunnedTicks || 0) > 0,
+                bleedStacks: (mob.bleedDmgPerTick || 0) > 0 ? Math.max(1, mob.bleedStacks || 1) : 0,
+                poisoned: Boolean(mob.poisonedCurrentAttack || (mob.poisonRounds || 0) > 0),
+                chilled: Boolean(this.player.imbuedElement === 'Ice')
+            }, 'mob', tick, 12);
+        } else {
+            const st = this.playerCombatStatus || {};
+            if (anim !== 'gone') BattleScene.hero(g, this.player, anim, f, x, x < 0 && this.combatFinished);
+            if (anim !== 'death' && anim !== 'gone') CombatVFXRenderer.drawStatus(g, {
+                stunned: (st.stunnedTicks || 0) > 0,
+                bleedStacks: (st.bleedDmgPerTick || 0) > 0 ? Math.max(1, st.bleedStacks || 1) : 0,
+                poisoned: Boolean(st.poisonedNextAttack),
+                chilled: Boolean(st.chilled)
+            }, 'player', tick, 18);
         }
     }
 
     startCombatAnimation() {
         this.stopCombatAnimation();
-        this.mobAnimTick = this.combatAnimTick;
         if (typeof requestAnimationFrame === 'undefined') return;
         const animate = () => {
             this.combatAnimTick++;
-            const mobAlive = !!(this.mob && (typeof this.mob.isAlive === 'function' ? this.mob.isAlive() : this.mob.currentHp > 0));
-            if (mobAlive) {
-                this.mobAnimTick = this.combatAnimTick;
+            const now = performance.now();
+            this.drawStage('mob', now);
+            this.drawStage('player', now);
+            for (let i = this.activeVfx.length - 1; i >= 0; i--) {
+                const vfx = this.activeVfx[i], stage = vfx.target === 'mob' ? this.mobStage : this.playerStage;
+                if (stage && stage.g) CombatVFXRenderer.drawVfx(stage.g, vfx, 1 - (vfx.duration / vfx.maxDuration));
+                vfx.framesRendered = (vfx.framesRendered || 0) + 1;
+                vfx.duration--;
+                if (vfx.duration <= 0) this.activeVfx.splice(i, 1);
             }
-            if (this.mobCtx && this.mob && typeof MonsterSpriteRenderer !== 'undefined') {
-                this.mobCtx.clearRect(0, 0, 360, 116);
-                this.drawBattleBackdrop(this.mobCtx, 'right');
-                MonsterSpriteRenderer.drawMonster(this.mobCtx, this.mob, 360, 116, this.mobAnimTick, true);
-                if (mobAlive && typeof CombatVFXRenderer !== 'undefined' && typeof CombatVFXRenderer.drawStatusOverlays === 'function') {
-                    CombatVFXRenderer.drawStatusOverlays(this.mobCtx, {
-                        stunned: (this.mob.stunnedTicks || 0) > 0,
-                        bleedStacks: (this.mob.bleedDmgPerTick || 0) > 0 ? Math.max(1, this.mob.bleedStacks || 1) : 0,
-                        poisoned: Boolean(this.mob.poisonedCurrentAttack || (this.mob.poisonRounds || 0) > 0),
-                        chilled: Boolean(this.player && this.player.imbuedElement === 'Ice')
-                    }, 360, 116, this.mobAnimTick);
-                }
-            }
-            if (this.playerCtx && this.player && typeof HeroBattlerRenderer !== 'undefined') {
-                this.playerCtx.clearRect(0, 0, 360, 116);
-                this.drawBattleBackdrop(this.playerCtx, 'left');
-                HeroBattlerRenderer.drawHero(this.playerCtx, this.player, 360, 116, this.combatAnimTick, { reuseKey: 'fight-hero' });
-                if (typeof CombatVFXRenderer !== 'undefined' && typeof CombatVFXRenderer.drawStatusOverlays === 'function') {
-                    const pSt = this.playerCombatStatus || {};
-                    CombatVFXRenderer.drawStatusOverlays(this.playerCtx, {
-                        stunned: (pSt.stunnedTicks || 0) > 0,
-                        bleedStacks: (pSt.bleedDmgPerTick || 0) > 0 ? Math.max(1, pSt.bleedStacks || 1) : 0,
-                        poisoned: Boolean(pSt.poisonedNextAttack),
-                        chilled: Boolean(pSt.chilled)
-                    }, 360, 116, this.combatAnimTick);
-                }
-            }
-
-            if (this.activeVfx.length > 0 && typeof CombatVFXRenderer !== 'undefined') {
-                for (let i = this.activeVfx.length - 1; i >= 0; i--) {
-                    const vfx = this.activeVfx[i];
-                    const progress = 1 - (vfx.duration / vfx.maxDuration);
-                    const targetCtx = vfx.target === 'mob' ? this.mobCtx : this.playerCtx;
-                    if (targetCtx) {
-                        CombatVFXRenderer.drawVfx(targetCtx, vfx, 360, 116, progress);
-                    }
-                    vfx.framesRendered = (vfx.framesRendered || 0) + 1;
-                    vfx.duration--;
-                    if (vfx.duration <= 0) {
-                        this.activeVfx.splice(i, 1);
-                    }
-                }
-            }
+            for (const s of [this.mobStage, this.playerStage]) if (s && s.ctx) blitPixels(s.ctx, s.small, 0, 0, s.canvas.width, s.canvas.height);
 
             if (this.isCombatActive || (this.modal && this.modal.classList.contains('active'))) {
                 this.animFrameId = requestAnimationFrame(animate);
@@ -1175,6 +1185,8 @@ class CombatEngine {
     }
 
     executeSingleWeaponStrike(w, isRangedVolley = false, isSecondaryHand = false, customLabel = null, rng = Math.random, isDoubleStrike = false) {
+        this.animateFighter('player', 'attack');
+        if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playAttack(GearArt.style(w && (w.item || w.weapon || w)));
         const activeW = w || this.player.weapon;
         const s = this.combatStats;
         const isDouble = Boolean(isDoubleStrike || (customLabel && customLabel.includes('Double')));
@@ -1423,7 +1435,7 @@ class CombatEngine {
 
         const prefix = customLabel ? `${customLabel}: ` : '';
         const dmgTypeTag = isMagicWeapon ? 'magic dmg' : 'phys dmg';
-        const unstopNote = unstoppableProc ? ` <span style="color:#fbbf24;font-weight:700;">[🔥 UNSTOPPABLE!]</span>` : '';
+        const unstopNote = unstoppableProc ? ` <span style="color:#ffd042;">[🔥 UNSTOPPABLE!]</span>` : '';
         if (isDouble) {
             this.showAttributeProc('double', '⚡ DOUBLE!', 'player');
             this.addVfx('double', 'player', 24);
@@ -1609,6 +1621,7 @@ class CombatEngine {
     }
 
     executeSingleMobStrike(rng = Math.random, isDoubleStrike = false, strikeOverride = null) {
+        this.animateFighter('mob', 'attack');
         const s = this.combatStats;
         const isEnemyCrit = (this.mob.critChance > 0) && (rng() < this.mob.critChance);
         const isPoisonHalved = Boolean(this.mob.poisonedCurrentAttack || this.mob.poisonRounds > 0);
@@ -2056,6 +2069,7 @@ class CombatEngine {
         this.commitFightToDptTracker();
         this.addLog(logMsg, 'neutral');
         this.updateTurnStatus('🏃 Escaped', 'neutral');
+        this.animateFighter('player', 'leave');
         if (this.btnFlee) this.btnFlee.disabled = true;
 
         if (this.callbacks.onPlayerFlee) {
@@ -2073,6 +2087,8 @@ class CombatEngine {
 
     handleMobDeath() {
         this.clearCombatTimers();
+        this.animateFighter('mob', 'death');
+        if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playDefeat();
         this.isCombatActive = false;
         this.combatFinished = true;
         this.fleeQueued = false;
@@ -2214,6 +2230,7 @@ class CombatEngine {
 
     handlePlayerDeath() {
         this.clearCombatTimers();
+        this.animateFighter('player', 'death');
         this.isCombatActive = false;
         this.fleeQueued = false;
         if (this.player) {
@@ -2719,20 +2736,20 @@ class CombatEngine {
             `<div class="telem-row" title="Strict non-crit weapon roll range before enemy armor/dodge/block (All raw rolls avg: ${_f1(c.avgRawRoll)})"><span>Weapon Rolls (Raw):</span> <strong>Low ${lowRollStr} • Avg ${avgRollStr} • High ${highRollStr}</strong></div>`
         );
         offenseRows.push(
-            `<div class="telem-row" title="Actual damage going through enemy defenses — Low Hit: ${lowHitStr} | Direct Avg: ${_f1(c.avgHitDmg)} | All-In Avg (incl. Bleed/Procs): ${_f1(c.avgAllInPerHit)} | Best Hit: ${_f1(Math.max(s.playerMaxTotalHit || 0, s.playerMaxHit || 0))}"><span>Landed Hits (Net):</span> <strong style="color:#4ade80;">Avg ${_fc(c.avgHitDmg)}/hit • All-In ${_fc(c.avgAllInPerHit)} • Best ${bestAllInStr}</strong></div>`
+            `<div class="telem-row" title="Actual damage going through enemy defenses — Low Hit: ${lowHitStr} | Direct Avg: ${_f1(c.avgHitDmg)} | All-In Avg (incl. Bleed/Procs): ${_f1(c.avgAllInPerHit)} | Best Hit: ${_f1(Math.max(s.playerMaxTotalHit || 0, s.playerMaxHit || 0))}"><span>Landed Hits (Net):</span> <strong style="color:#3fc2a6;">Avg ${_fc(c.avgHitDmg)}/hit • All-In ${_fc(c.avgAllInPerHit)} • Best ${bestAllInStr}</strong></div>`
         );
         offenseRows.push(
-            `<div class="telem-row" title="Build Crit Chance: ${_f1(c.buildCritChancePct)}% @ ${c.buildCritMultPct}% Mult | Max Crit: ${_f1(s.playerMaxCritHit)} | Total Crit Dmg: ${_f1(s.playerCritDmg)}"><span>💥 Crits (${_f1(c.buildCritChancePct)}% • ${c.buildCritMultPct}%×):</span> <strong style="color:#fbbf24;">${s.playerCrits}/${s.playerAttacks} (${_f1(c.obsCritRatePct)}%) • Avg ${_fc(c.avgCritDmg)} • ${c.critSharePct}%</strong></div>`
+            `<div class="telem-row" title="Build Crit Chance: ${_f1(c.buildCritChancePct)}% @ ${c.buildCritMultPct}% Mult | Max Crit: ${_f1(s.playerMaxCritHit)} | Total Crit Dmg: ${_f1(s.playerCritDmg)}"><span>💥 Crits (${_f1(c.buildCritChancePct)}% • ${c.buildCritMultPct}%×):</span> <strong style="color:#ffd042;">${s.playerCrits}/${s.playerAttacks} (${_f1(c.obsCritRatePct)}%) • Avg ${_fc(c.avgCritDmg)} • ${c.critSharePct}%</strong></div>`
         );
         offenseRows.push(
-            `<div class="telem-row" title="Total enemy defense mitigation against your raw rolls (${_f1(c.enemyTotalNeg)} of ${_f1(s.playerRawDmgRolled)} raw). Enemy Phys Arm: ${(m.armor||0).toLocaleString()} (-${_f1(mPhysFlat)}, -${mPhysPct}%) | M.Arm: ${(m.magicArmor||0).toLocaleString()} (-${_f1(mMagFlat)}, -${mMagPct}%)"><span>Foe Blocked / Negated:</span> <strong><span style="color:#f87171;">${_f1(c.enemyMitigatedPct)}%</span> (${foeDefDetail})</strong></div>`
+            `<div class="telem-row" title="Total enemy defense mitigation against your raw rolls (${_f1(c.enemyTotalNeg)} of ${_f1(s.playerRawDmgRolled)} raw). Enemy Phys Arm: ${(m.armor||0).toLocaleString()} (-${_f1(mPhysFlat)}, -${mPhysPct}%) | M.Arm: ${(m.magicArmor||0).toLocaleString()} (-${_f1(mMagFlat)}, -${mMagPct}%)"><span>Foe Blocked / Negated:</span> <strong><span style="color:#e85a9c;">${_f1(c.enemyMitigatedPct)}%</span> (${foeDefDetail})</strong></div>`
         );
 
         if (hasRanged) {
             const rngShare = pctOf(s.rangedTotalDmg, s.playerTotalDmg);
             const bonusNote = s.rangedBonusDexShots > 0 ? ` (+${s.rangedBonusDexShots} DEX)` : '';
             offenseRows.push(
-                `<div class="telem-row" title="Opening/Volley Ranged vs Follow-Up Melee — Melee Avg: ${_f1(c.avgMeleeDmg)} (${s.meleeHits} hits)"><span>🏹 Ranged Volley:</span> <strong style="color:#38bdf8;">${s.rangedAttacks}${bonusNote} • Avg ${_fc(c.avgRangedDmg)} • ${rngShare}% (Melee ${_fc(c.avgMeleeDmg)})</strong></div>`
+                `<div class="telem-row" title="Opening/Volley Ranged vs Follow-Up Melee — Melee Avg: ${_f1(c.avgMeleeDmg)} (${s.meleeHits} hits)"><span>🏹 Ranged Volley:</span> <strong style="color:#5cb8f4;">${s.rangedAttacks}${bonusNote} • Avg ${_fc(c.avgRangedDmg)} • ${rngShare}% (Melee ${_fc(c.avgMeleeDmg)})</strong></div>`
             );
         }
         if (hasOffHand) {
@@ -2745,66 +2762,66 @@ class CombatEngine {
             const dblBuildPct = Math.min(100, maxBonusLvl('double') * 5);
             const dblShare = pctOf(s.doubleTotalDmg, s.playerTotalDmg);
             offenseRows.push(
-                `<div class="telem-row" title="Double Strike (${dblBuildPct}% build chance): ${s.doubleProcs}/${s.playerDoubleEligible} procs dealing ${_f1(s.doubleTotalDmg)} bonus dmg"><span>⚡ Double (${dblBuildPct}%):</span> <strong style="color:#7dd3fc;">${s.doubleProcs}× (${_f1(c.obsDoubleRatePct)}%) • +${_fc(s.doubleTotalDmg)} (${dblShare}%)</strong></div>`
+                `<div class="telem-row" title="Double Strike (${dblBuildPct}% build chance): ${s.doubleProcs}/${s.playerDoubleEligible} procs dealing ${_f1(s.doubleTotalDmg)} bonus dmg"><span>⚡ Double (${dblBuildPct}%):</span> <strong style="color:#5cb8f4;">${s.doubleProcs}× (${_f1(c.obsDoubleRatePct)}%) • +${_fc(s.doubleTotalDmg)} (${dblShare}%)</strong></div>`
             );
         }
         if (hasBleed) {
             offenseRows.push(
-                `<div class="telem-row" title="Active: ${c.currentBleedStacks}x (${_f1(c.currentBleedDpt)}/t) | Peak: ${s.maxBleedStacks}x (${_f1(s.peakBleedDpt)}/t) | ${s.bleedTicks} ticks"><span>🩸 Bleed DoT:</span> <strong style="color:#f87171;">${c.currentBleedStacks}× (${_fc(c.currentBleedDpt)}/t) • ${_fc(s.bleedTotalDmg)} (${c.bleedSharePct}%)</strong></div>`
+                `<div class="telem-row" title="Active: ${c.currentBleedStacks}x (${_f1(c.currentBleedDpt)}/t) | Peak: ${s.maxBleedStacks}x (${_f1(s.peakBleedDpt)}/t) | ${s.bleedTicks} ticks"><span>🩸 Bleed DoT:</span> <strong style="color:#e85a9c;">${c.currentBleedStacks}× (${_fc(c.currentBleedDpt)}/t) • ${_fc(s.bleedTotalDmg)} (${c.bleedSharePct}%)</strong></div>`
             );
         }
         if (hasOppressive) {
             const oppShare = pctOf(s.oppressiveValueDmg, s.playerTotalDmg);
             const oppAvg = s.oppressiveHits > 0 ? _r1(s.oppressiveValueDmg / s.oppressiveHits) : 0;
             offenseRows.push(
-                `<div class="telem-row" title="Exact extra damage gained from Oppressive (-${oppIgnoredPct}% enemy Phys Armor) across ${s.oppressiveHits} hits (+${_f1(oppAvg)}/hit)"><span>🔨 Oppressive (-${oppIgnoredPct}%):</span> <strong style="color:#fb923c;">+${_fc(s.oppressiveValueDmg)} value (${oppShare}%) • +${_fc(oppAvg)}/hit</strong></div>`
+                `<div class="telem-row" title="Exact extra damage gained from Oppressive (-${oppIgnoredPct}% enemy Phys Armor) across ${s.oppressiveHits} hits (+${_f1(oppAvg)}/hit)"><span>🔨 Oppressive (-${oppIgnoredPct}%):</span> <strong style="color:#f09a28;">+${_fc(s.oppressiveValueDmg)} value (${oppShare}%) • +${_fc(oppAvg)}/hit</strong></div>`
             );
         }
         if (hasClever) {
             const clvShare = pctOf(s.cleverValueDmg, s.playerTotalDmg);
             const clvAvg = s.cleverHits > 0 ? _r1(s.cleverValueDmg / s.cleverHits) : 0;
             offenseRows.push(
-                `<div class="telem-row" title="Exact extra damage gained from Clever (-${clvIgnoredPct}% enemy Magic Armor) across ${s.cleverHits} hits (+${_f1(clvAvg)}/hit)"><span>✨ Clever (-${clvIgnoredPct}%):</span> <strong style="color:#d8b4fe;">+${_fc(s.cleverValueDmg)} value (${clvShare}%) • +${_fc(clvAvg)}/hit</strong></div>`
+                `<div class="telem-row" title="Exact extra damage gained from Clever (-${clvIgnoredPct}% enemy Magic Armor) across ${s.cleverHits} hits (+${_f1(clvAvg)}/hit)"><span>✨ Clever (-${clvIgnoredPct}%):</span> <strong style="color:#ebbeff;">+${_fc(s.cleverValueDmg)} value (${clvShare}%) • +${_fc(clvAvg)}/hit</strong></div>`
             );
         }
         if (hasUnstoppable) {
             const uBuildPct = _r1(Math.min(100, maxBonusLvl('unstoppable') * 2.5));
             const uAvg = s.unstoppableProcs > 0 ? _r1(s.unstoppableValueDmg / s.unstoppableProcs) : 0;
             offenseRows.push(
-                `<div class="telem-row" title="Exact extra damage gained by ignoring enemy Armor/M.Armor on Unstoppable hits (+${_f1(uAvg)}/proc)"><span>☄️ Unstoppable (${uBuildPct}%):</span> <strong style="color:#fde047;">${s.unstoppableProcs}× (${_f1(c.obsUnstoppableRatePct)}%) • +${_fc(s.unstoppableValueDmg)} value</strong></div>`
+                `<div class="telem-row" title="Exact extra damage gained by ignoring enemy Armor/M.Armor on Unstoppable hits (+${_f1(uAvg)}/proc)"><span>☄️ Unstoppable (${uBuildPct}%):</span> <strong style="color:#ffd042;">${s.unstoppableProcs}× (${_f1(c.obsUnstoppableRatePct)}%) • +${_fc(s.unstoppableValueDmg)} value</strong></div>`
             );
         }
         if (hasFire) {
             const fireShare = pctOf(s.fireBurnBonusDmg, s.playerTotalDmg);
             offenseRows.push(
-                `<div class="telem-row"><span>🔥 Fire Imbue (+20%):</span> <strong style="color:#fb923c;">+${_fc(s.fireBurnBonusDmg)} raw burn (${fireShare}%)</strong></div>`
+                `<div class="telem-row"><span>🔥 Fire Imbue (+20%):</span> <strong style="color:#f09a28;">+${_fc(s.fireBurnBonusDmg)} raw burn (${fireShare}%)</strong></div>`
             );
         }
         if (hasLightning) {
             offenseRows.push(
-                `<div class="telem-row"><span>⚡ Lightning Arc (20%):</span> <strong style="color:#7dd3fc;">${s.lightningArcProcs}× • +${_fc(s.lightningArcDmg)} (${c.lightningSharePct}%)</strong></div>`
+                `<div class="telem-row"><span>⚡ Lightning Arc (20%):</span> <strong style="color:#5cb8f4;">${s.lightningArcProcs}× • +${_fc(s.lightningArcDmg)} (${c.lightningSharePct}%)</strong></div>`
             );
         }
         if (hasReflect) {
             offenseRows.push(
-                `<div class="telem-row" title="Brutal Shield: ${_f1(s.brutalShieldReflectDmg)} | Brutal Armor: ${_f1(s.brutalArmorReflectDmg)}"><span>棘 Brutal Reflect:</span> <strong style="color:#fca5a5;">${s.reflectProcs}× • ${_fc(s.playerReflectDmgDealt)} (${c.reflectSharePct}%)</strong></div>`
+                `<div class="telem-row" title="Brutal Shield: ${_f1(s.brutalShieldReflectDmg)} | Brutal Armor: ${_f1(s.brutalArmorReflectDmg)}"><span>棘 Brutal Reflect:</span> <strong style="color:#ff9c84;">${s.reflectProcs}× • ${_fc(s.playerReflectDmgDealt)} (${c.reflectSharePct}%)</strong></div>`
             );
         }
         if (hasStun) {
             const stunBuildPct = _r1(Math.min(100, maxBonusLvl('stun') * 2.5));
             offenseRows.push(
-                `<div class="telem-row" title="Observed Stun: ${s.stunProcs}/${s.playerStunEligibleHits} hits | Defense Value estimated from enemy avg hit × ${s.enemyStunnedTicks} skipped turns"><span>💫 Stun (${stunBuildPct}%):</span> <strong style="color:#fde047;">${s.stunProcs}× (${_f1(c.obsStunRatePct)}%) • ${s.enemyStunnedTicks}t skip • Est. ~${_fc(s.stunEnemyDmgPrevented)} saved</strong></div>`
+                `<div class="telem-row" title="Observed Stun: ${s.stunProcs}/${s.playerStunEligibleHits} hits | Defense Value estimated from enemy avg hit × ${s.enemyStunnedTicks} skipped turns"><span>💫 Stun (${stunBuildPct}%):</span> <strong style="color:#ffd042;">${s.stunProcs}× (${_f1(c.obsStunRatePct)}%) • ${s.enemyStunnedTicks}t skip • Est. ~${_fc(s.stunEnemyDmgPrevented)} saved</strong></div>`
             );
         }
         if (hasPoison) {
             const poisBuildPct = Math.min(100, maxBonusLvl('poison') * 5);
             offenseRows.push(
-                `<div class="telem-row" title="Observed Poison: ${s.poisonProcs}/${s.playerPoisonEligibleHits} hits | Halved ${s.poisonEnemyAttacksWeakened} enemy attacks"><span>☠️ Poison (${poisBuildPct}%):</span> <strong style="color:#a3e635;">${s.poisonProcs}× (${_f1(c.obsPoisonRatePct)}%) • ${s.poisonEnemyAttacksWeakened} halved • Saved ${_fc(s.poisonEnemyDmgPrevented)}</strong></div>`
+                `<div class="telem-row" title="Observed Poison: ${s.poisonProcs}/${s.playerPoisonEligibleHits} hits | Halved ${s.poisonEnemyAttacksWeakened} enemy attacks"><span>☠️ Poison (${poisBuildPct}%):</span> <strong style="color:#7ec24a;">${s.poisonProcs}× (${_f1(c.obsPoisonRatePct)}%) • ${s.poisonEnemyAttacksWeakened} halved • Saved ${_fc(s.poisonEnemyDmgPrevented)}</strong></div>`
             );
         }
         if (hasIce) {
             offenseRows.push(
-                `<div class="telem-row"><span>❄️ Ice Chill (-15%):</span> <strong style="color:#67e8f9;">${s.iceChillProcs} atks chilled • Saved ${_fc(s.iceChillDmgPrevented)}</strong></div>`
+                `<div class="telem-row"><span>❄️ Ice Chill (-15%):</span> <strong style="color:#5cb8f4;">${s.iceChillProcs} atks chilled • Saved ${_fc(s.iceChillDmgPrevented)}</strong></div>`
             );
         }
 
@@ -2815,40 +2832,40 @@ class CombatEngine {
         const mobLowStr = s.mobMinHitThrough !== null ? _fc(s.mobMinHitThrough) : '—';
         const mobHighStr = s.mobMaxHitThrough > 0 ? _fc(s.mobMaxHitThrough) : '—';
         defenseRows.push(
-            `<div class="telem-row" title="Enemy hits through: ${s.mobHitsLanded}/${s.mobAttacks} (Low ${mobLowStr} • Avg ${_f1(c.avgMobHitThrough)} • High ${mobHighStr}) | Total prevented across all your defenses & control: ${_f1(c.playerTotalNeg)}"><span>Incoming Hits:</span> <strong><span style="color:#f87171;">${s.mobHitsLanded}/${s.mobAttacks}</span> (${mobLowStr}–${mobHighStr}, Avg ${_fc(c.avgMobHitThrough)}) • <span style="color:#38bdf8;">${_f1(c.playerMitigatedPct)}% saved</span></strong></div>`
+            `<div class="telem-row" title="Enemy hits through: ${s.mobHitsLanded}/${s.mobAttacks} (Low ${mobLowStr} • Avg ${_f1(c.avgMobHitThrough)} • High ${mobHighStr}) | Total prevented across all your defenses & control: ${_f1(c.playerTotalNeg)}"><span>Incoming Hits:</span> <strong><span style="color:#e85a9c;">${s.mobHitsLanded}/${s.mobAttacks}</span> (${mobLowStr}–${mobHighStr}, Avg ${_fc(c.avgMobHitThrough)}) • <span style="color:#5cb8f4;">${_f1(c.playerMitigatedPct)}% saved</span></strong></div>`
         );
 
         if (mobAlsoDealsPhys) {
             defenseRows.push(
-                `<div class="telem-row" title="Your Phys Armor: ${p.totalArmor.toLocaleString()} (-${_f1(pPhysFlat)} flat + -${pPhysPct}%)"><span>🛡️ Your Phys Armor:</span> <strong style="color:#38bdf8;">${_fci(p.totalArmor)} (-${pPhysPct}%) • Blocked ${_fc(s.playerNegatedByArmor)}</strong></div>`
+                `<div class="telem-row" title="Your Phys Armor: ${p.totalArmor.toLocaleString()} (-${_f1(pPhysFlat)} flat + -${pPhysPct}%)"><span>🛡️ Your Phys Armor:</span> <strong style="color:#5cb8f4;">${_fci(p.totalArmor)} (-${pPhysPct}%) • Blocked ${_fc(s.playerNegatedByArmor)}</strong></div>`
             );
         }
         if (mobAlsoDealsMagic) {
             defenseRows.push(
-                `<div class="telem-row" title="Your Magic Armor: ${p.totalMagicArmor.toLocaleString()} (-${_f1(pMagFlat)} flat + -${pMagPct}%)"><span>🔮 Your Magic Armor:</span> <strong style="color:#c084fc;">${_fci(p.totalMagicArmor)} (-${pMagPct}%) • Blocked ${_fc(s.playerNegatedByMagicArmor)}</strong></div>`
+                `<div class="telem-row" title="Your Magic Armor: ${p.totalMagicArmor.toLocaleString()} (-${_f1(pMagFlat)} flat + -${pMagPct}%)"><span>🔮 Your Magic Armor:</span> <strong style="color:#b26ae2;">${_fci(p.totalMagicArmor)} (-${pMagPct}%) • Blocked ${_fc(s.playerNegatedByMagicArmor)}</strong></div>`
             );
         }
         if (hasDodge) {
             const buildDdgPct = _r1((p.dodgeChance || 0) * 100);
             defenseRows.push(
-                `<div class="telem-row" title="Build Dodge: ${_f1(buildDdgPct)}% (up to ${_f1(p.dodgeDamageNegated)}/dodge) | Avg dodged: ${_f1(c.avgPlayerDodge)}"><span>💨 Your Dodge (${_f1(buildDdgPct)}%):</span> <strong style="color:#86efac;">${s.playerDodges}/${s.mobAttacks} (${_f1(c.obsPlayerDodgePct)}%) • Dodged ${_fc(s.playerDodgedDmg)}</strong></div>`
+                `<div class="telem-row" title="Build Dodge: ${_f1(buildDdgPct)}% (up to ${_f1(p.dodgeDamageNegated)}/dodge) | Avg dodged: ${_f1(c.avgPlayerDodge)}"><span>💨 Your Dodge (${_f1(buildDdgPct)}%):</span> <strong style="color:#aef2de;">${s.playerDodges}/${s.mobAttacks} (${_f1(c.obsPlayerDodgePct)}%) • Dodged ${_fc(s.playerDodgedDmg)}</strong></div>`
             );
         }
         if (hasShield) {
             const buildBlkPct = _r1((p.shieldBlockChance || 0) * 100);
             defenseRows.push(
-                `<div class="telem-row" title="Build Shield Block: ${_f1(buildBlkPct)}% (-${Math.round((p.shieldBlockReductionPct||0)*100)}% + ${_f1(p.shieldDamageNegated)} flat) | Avg block: ${_f1(c.avgPlayerBlock)}"><span>🧱 Shield Block (${_f1(buildBlkPct)}%):</span> <strong style="color:#7dd3fc;">${s.playerBlocks}/${s.mobBlockableAttacks} (${_f1(c.obsPlayerBlockPct)}%) • Blocked ${_fc(s.playerBlockedDmg)}</strong></div>`
+                `<div class="telem-row" title="Build Shield Block: ${_f1(buildBlkPct)}% (-${Math.round((p.shieldBlockReductionPct||0)*100)}% + ${_f1(p.shieldDamageNegated)} flat) | Avg block: ${_f1(c.avgPlayerBlock)}"><span>🧱 Shield Block (${_f1(buildBlkPct)}%):</span> <strong style="color:#5cb8f4;">${s.playerBlocks}/${s.mobBlockableAttacks} (${_f1(c.obsPlayerBlockPct)}%) • Blocked ${_fc(s.playerBlockedDmg)}</strong></div>`
             );
         }
         if (hasLifeShield) {
             const overNote = s.playerLifeShieldOverdmgIgnored > 0 ? ` (+${_fc(s.playerLifeShieldOverdmgIgnored)} overdmg)` : '';
             defenseRows.push(
-                `<div class="telem-row"><span>🔮 Life Shields:</span> <strong style="color:#a855f7;">${s.playerLifeShieldHits} hits (${s.playerLifeShieldBroken} broke) • ${_fc(s.playerLifeShieldAbsorbed)}${overNote}</strong></div>`
+                `<div class="telem-row"><span>🔮 Life Shields:</span> <strong style="color:#b26ae2;">${s.playerLifeShieldHits} hits (${s.playerLifeShieldBroken} broke) • ${_fc(s.playerLifeShieldAbsorbed)}${overNote}</strong></div>`
             );
         }
         if (hasSustain) {
             defenseRows.push(
-                `<div class="telem-row"><span>💚 Sustain Healed:</span> <strong style="color:#4ade80;">+${_fc(c.totalCombatHealed)} HP</strong></div>`
+                `<div class="telem-row"><span>💚 Sustain Healed:</span> <strong style="color:#3fc2a6;">+${_fc(c.totalCombatHealed)} HP</strong></div>`
             );
         }
 
@@ -2858,14 +2875,14 @@ class CombatEngine {
             const mCritPct = _r1((m.critChance || 0) * 100);
             const mCritBonusNote = (m.critDamageBonus || 0) > 0 ? ` +${Math.round(m.critDamageBonus * 100)}%` : '';
             enemyAttrRows.push(
-                `<div class="telem-row" title="Enemy Crit Chance: ${_f1(mCritPct)}%${mCritBonusNote} | Total Enemy Crit Dmg: ${_f1(s.mobCritDmgThrough)}"><span>💥 Foe Crits (${_f1(mCritPct)}%${mCritBonusNote}):</span> <strong style="color:#fbbf24;">${s.mobCrits}/${s.mobAttacks} (${_f1(c.obsMobCritPct)}%) • Avg ${_fc(c.avgMobCritThrough)}</strong></div>`
+                `<div class="telem-row" title="Enemy Crit Chance: ${_f1(mCritPct)}%${mCritBonusNote} | Total Enemy Crit Dmg: ${_f1(s.mobCritDmgThrough)}"><span>💥 Foe Crits (${_f1(mCritPct)}%${mCritBonusNote}):</span> <strong style="color:#ffd042;">${s.mobCrits}/${s.mobAttacks} (${_f1(c.obsMobCritPct)}%) • Avg ${_fc(c.avgMobCritThrough)}</strong></div>`
             );
         }
         if ((m.attrDoubleChance || 0) > 0 || s.mobDoubleProcs > 0) {
             const mDblPct = _r1((m.attrDoubleChance || 0) * 100);
             const obsMDblPct = pctOf(s.mobDoubleProcs, s.mobDoubleEligible);
             enemyAttrRows.push(
-                `<div class="telem-row"><span>⚡ Foe Double (${_f1(mDblPct)}%):</span> <strong style="color:#fca5a5;">${s.mobDoubleProcs}× (${_f1(obsMDblPct)}%) • +${_fc(s.mobDoubleDmgThrough)} dmg</strong></div>`
+                `<div class="telem-row"><span>⚡ Foe Double (${_f1(mDblPct)}%):</span> <strong style="color:#ff9c84;">${s.mobDoubleProcs}× (${_f1(obsMDblPct)}%) • +${_fc(s.mobDoubleDmgThrough)} dmg</strong></div>`
             );
         }
         if ((m.attrBleedPerHit || 0) > 0 || s.mobBleedProcs > 0 || s.mobBleedTotalDmg > 0) {
@@ -2873,37 +2890,37 @@ class CombatEngine {
             const pBleedDpt = (this.playerCombatStatus && this.playerCombatStatus.bleedDmgPerTick) || 0;
             const bTakenShare = pctOf(s.mobBleedTotalDmg, s.mobTotalDmgThrough);
             enemyAttrRows.push(
-                `<div class="telem-row" title="Enemy applies +${_f1(m.attrBleedPerHit || 0)}/t per proc (${s.mobBleedProcs} procs, ${s.mobBleedTicks} ticks)"><span>🩸 Foe Bleed (+${_fc(m.attrBleedPerHit || 0)}/hit):</span> <strong style="color:#f87171;">${pBleedStacks}× (${_fc(pBleedDpt)}/t) • ${_fc(s.mobBleedTotalDmg)} (${bTakenShare}%)</strong></div>`
+                `<div class="telem-row" title="Enemy applies +${_f1(m.attrBleedPerHit || 0)}/t per proc (${s.mobBleedProcs} procs, ${s.mobBleedTicks} ticks)"><span>🩸 Foe Bleed (+${_fc(m.attrBleedPerHit || 0)}/hit):</span> <strong style="color:#e85a9c;">${pBleedStacks}× (${_fc(pBleedDpt)}/t) • ${_fc(s.mobBleedTotalDmg)} (${bTakenShare}%)</strong></div>`
             );
         }
         if ((m.attrPoisonChance || 0) > 0 || s.mobPoisonProcs > 0) {
             const mPoisPct = _r1((m.attrPoisonChance || 0) * 100);
             enemyAttrRows.push(
-                `<div class="telem-row" title="Enemy Poison halved ${s.mobPoisonPlayerAtksWeakened} of your attacks, reducing your raw damage by ${_f1(s.mobPoisonPlayerDmgLost)}"><span>☠️ Foe Poison (${_f1(mPoisPct)}%):</span> <strong style="color:#a3e635;">${s.mobPoisonProcs}× • ${s.mobPoisonPlayerAtksWeakened} atks halved (-${_fc(s.mobPoisonPlayerDmgLost)} lost)</strong></div>`
+                `<div class="telem-row" title="Enemy Poison halved ${s.mobPoisonPlayerAtksWeakened} of your attacks, reducing your raw damage by ${_f1(s.mobPoisonPlayerDmgLost)}"><span>☠️ Foe Poison (${_f1(mPoisPct)}%):</span> <strong style="color:#7ec24a;">${s.mobPoisonProcs}× • ${s.mobPoisonPlayerAtksWeakened} atks halved (-${_fc(s.mobPoisonPlayerDmgLost)} lost)</strong></div>`
             );
         }
         if ((m.attrStunChance || 0) > 0 || s.mobStunProcs > 0) {
             const mStunPct = _r1((m.attrStunChance || 0) * 100);
             enemyAttrRows.push(
-                `<div class="telem-row" title="Enemy stunned you ${s.mobStunProcs} times (${s.playerStunnedTicks} turns skipped)"><span>💫 Foe Stun (${_f1(mStunPct)}%):</span> <strong style="color:#fde047;">${s.mobStunProcs}× • ${s.playerStunnedTicks}t skip (Est. -${_fc(s.playerStunDmgLostEst)} lost)</strong></div>`
+                `<div class="telem-row" title="Enemy stunned you ${s.mobStunProcs} times (${s.playerStunnedTicks} turns skipped)"><span>💫 Foe Stun (${_f1(mStunPct)}%):</span> <strong style="color:#ffd042;">${s.mobStunProcs}× • ${s.playerStunnedTicks}t skip (Est. -${_fc(s.playerStunDmgLostEst)} lost)</strong></div>`
             );
         }
         if ((m.attrOppressivePct || 0) > 0 || s.mobOppressiveValueDmg > 0) {
             const mOppPct = Math.round((m.attrOppressivePct || 0) * 100);
             enemyAttrRows.push(
-                `<div class="telem-row"><span>🔨 Foe Oppressive (-${mOppPct}%):</span> <strong style="color:#fb923c;">+${_fc(s.mobOppressiveValueDmg)} extra dmg taken</strong></div>`
+                `<div class="telem-row"><span>🔨 Foe Oppressive (-${mOppPct}%):</span> <strong style="color:#f09a28;">+${_fc(s.mobOppressiveValueDmg)} extra dmg taken</strong></div>`
             );
         }
         if ((m.attrCleverPct || 0) > 0 || s.mobCleverValueDmg > 0) {
             const mClvPct = Math.round((m.attrCleverPct || 0) * 100);
             enemyAttrRows.push(
-                `<div class="telem-row"><span>✨ Foe Clever (-${mClvPct}%):</span> <strong style="color:#d8b4fe;">+${_fc(s.mobCleverValueDmg)} extra dmg taken</strong></div>`
+                `<div class="telem-row"><span>✨ Foe Clever (-${mClvPct}%):</span> <strong style="color:#ebbeff;">+${_fc(s.mobCleverValueDmg)} extra dmg taken</strong></div>`
             );
         }
         if ((m.attrUnstoppableChance || 0) > 0 || s.mobUnstoppableProcs > 0) {
             const mUnstPct = _r1((m.attrUnstoppableChance || 0) * 100);
             enemyAttrRows.push(
-                `<div class="telem-row"><span>☄️ Foe Unstoppable (${_f1(mUnstPct)}%):</span> <strong style="color:#fde047;">${s.mobUnstoppableProcs}× • +${_fc(s.mobUnstoppableValueDmg)} extra dmg taken</strong></div>`
+                `<div class="telem-row"><span>☄️ Foe Unstoppable (${_f1(mUnstPct)}%):</span> <strong style="color:#ffd042;">${s.mobUnstoppableProcs}× • +${_fc(s.mobUnstoppableValueDmg)} extra dmg taken</strong></div>`
             );
         }
 
