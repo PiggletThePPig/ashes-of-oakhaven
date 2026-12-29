@@ -1,6 +1,8 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.4.10';
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.0';
+// Earlier versions whose saves are identical in format: 0.4.11, 0.5.0 and 0.6.0 only changed graphics and sound, so older heroes carry on.
+const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.5.0', '0.4.11', '0.4.10'];
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -26,6 +28,11 @@ class GameController {
     constructor() {
         this.canvas = document.getElementById('game-canvas');
         this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
+        // The canvas is an exact multiple of the 216-pixel picture (4x, or 6x on high-density screens); game code still draws in 576 x 576 units
+        if (this.ctx) {
+            this.canvas.width = this.canvas.height = (window.devicePixelRatio || 1) > 1.25 ? 1296 : 864;
+            this.ctx.scale(this.canvas.width / 576, this.canvas.width / 576);
+        }
 
         this.gameMap = new GameMap(111, 111);
         this.player = new Player(this.gameMap.playerSpawn.x, this.gameMap.playerSpawn.y, 'Wanderer');
@@ -361,10 +368,10 @@ class GameController {
         try {
             const raw = localStorage.getItem(SAVE_STORAGE_KEY);
             if (!raw) return null;
-            const parsed = JSON.parse(raw);
+            const parsed = JSON.parse(raw.replaceAll('Fire Beatle', 'Fire Beetle'));     // the name's old spelling, kept with fallen heroes
             if (!parsed || typeof parsed !== 'object' || !parsed.player) return null;
-            // Ignore saves from any previous (or unversioned) version — start fresh from naming screen!
-            if (parsed.gameVersion !== CURRENT_GAME_VERSION) {
+            // Ignore saves from any incompatible (or unversioned) version — start fresh from naming screen!
+            if (!COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion)) {
                 this.clearSavedGameState();
                 return null;
             }
@@ -380,7 +387,7 @@ class GameController {
             const raw = localStorage.getItem(SAVE_SHOPS_STORAGE_KEY);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
-            if (!parsed || parsed.gameVersion !== CURRENT_GAME_VERSION || !parsed.townShops) {
+            if (!parsed || !COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion) || !parsed.townShops) {
                 return null;
             }
             return parsed.townShops;
@@ -464,6 +471,7 @@ class GameController {
             this.gameMap.setMountainsBossInfo(this.runState.forsakenHeroBoss || null);
         }
         this.restorePlayerState(saved.player);
+        if (typeof PixelFont !== 'undefined') { PixelFont.refreshIcons(this.player); PixelFont.refreshIcons(this.townShops); }
         this.worldLogMessages = Array.isArray(saved.worldLogMessages) ? saved.worldLogMessages.map(m => ({ text: m.text })) : [];
         this.stepsSinceLastCombat = Math.max(0, Number(saved.stepsSinceLastCombat) || 0);
         this.isPlayerDead = !!saved.isPlayerDead;
@@ -1783,7 +1791,7 @@ class GameController {
                 this.updateUI();
                 this.syncAdminPanel();
             } else {
-                this.addWorldLog(`⛩️ This Shrine of ${s.statName} is already spent.`);
+                this.addWorldLog(`⛩️ This Shrine of ${s.statName} is already spent. Its fire is out.`);
             }
             return;
         }
@@ -2283,7 +2291,7 @@ class GameController {
                 <div class="goodman-dialogue-box">
                     <div class="goodman-header">
                         <div class="goodman-header-left">
-                            <span class="goodman-avatar">${dlg.isSilentStare ? '😶' : '👨‍🌾'}</span>
+                            <canvas class="goodman-avatar" width="96" height="96"></canvas>
                             <div>
                                 <strong>The Goodman of ${this.gameMap.towns[biome].name}</strong>
                                 <div class="goodman-meta">Fallen Travellers Remembered: ${deaths}</div>
@@ -2296,6 +2304,14 @@ class GameController {
                     ${bodyHtml}
                 </div>
             `;
+
+            const goodmanAvatar = this.townTabContent.querySelector('.goodman-avatar');
+            if (goodmanAvatar && typeof TownArt !== 'undefined') {
+                TownArt.goodman(goodmanAvatar.getContext('2d'), 96, !!dlg.isSilentStare);
+                if (!this.goodmanHelpMode) {
+                    this.townTabContent.querySelector('.goodman-dialogue-box').appendChild(TownArt.vista(biome));
+                }
+            }
 
             const btnGoodmanHelp = document.getElementById('btn-goodman-help');
             if (btnGoodmanHelp) {
@@ -2372,7 +2388,7 @@ class GameController {
                         </div>
                         <div class="shop-item-stats">
                             <strong>${upgInfo.nextTier.name}:</strong> ${upgInfo.nextTier.desc}
-                            <div style="margin-top:4px;color:#fbbf24;font-weight:600;">Potion cost increases: ${fci(potCost)}g ➔ ${fci(nextPotDiscountedCost)}g (existing lower-power potions retained &amp; used first).</div>
+                            <div style="margin-top:4px;color:#ffd042;">Potion cost increases: ${fci(potCost)}g ➔ ${fci(nextPotDiscountedCost)}g (existing lower-power potions retained &amp; used first).</div>
                         </div>
                         <button type="button" id="btn-buy-potion-upgrade" class="primary-btn shop-buy-btn" ${canAffordUpg ? '' : 'disabled'}>
                             ${canAffordUpg ? `Buy ${upgInfo.upgradeName} (${fci(upgCost)}g)` : `Need ${fci(upgCost)}g`}
@@ -2526,9 +2542,9 @@ class GameController {
                                 <div class="telem-col">
                                     <div class="telem-col-title">⚖️ Build Preview vs. ${dummy.bossSourceName}</div>
                                     <div class="telem-row"><span>Your Raw Weapon Atk:</span> <strong>${fmt1(p.minAtk)} – ${fmt1(p.maxAtk)} (${isPlayerMagic ? 'Magical' : 'Physical'})</strong></div>
-                                    <div class="telem-row"><span>Going Through Dummy Def:</span> <strong style="color:#4ade80;">${fmt1(pMinMit.finalDamage)} – ${fmt1(pMaxMit.finalDamage)} Dmg</strong> <small>(${fmt1(pMinMit.totalNegated)}–${fmt1(pMaxMit.totalNegated)} negated)</small></div>
+                                    <div class="telem-row"><span>Going Through Dummy Def:</span> <strong style="color:#3fc2a6;">${fmt1(pMinMit.finalDamage)} – ${fmt1(pMaxMit.finalDamage)} Dmg</strong> <small>(${fmt1(pMinMit.totalNegated)}–${fmt1(pMaxMit.totalNegated)} negated)</small></div>
                                     <div class="telem-row"><span>Your Defense vs. Dummy:</span> <strong>${isMagicMob ? `🔮 ${p.totalMagicArmor} M.Armor` : `🛡️ ${p.totalArmor} Armor`}</strong></div>
-                                    <div class="telem-row"><span>Dummy Dmg Going Through:</span> <strong style="color:#f87171;">${fmt1(minMit.finalDamage)} – ${fmt1(maxMit.finalDamage)} Dmg</strong> <small>(${fmt1(minMit.totalNegated)}–${fmt1(maxMit.totalNegated)} negated)</small></div>
+                                    <div class="telem-row"><span>Dummy Dmg Going Through:</span> <strong style="color:#e85a9c;">${fmt1(minMit.finalDamage)} – ${fmt1(maxMit.finalDamage)} Dmg</strong> <small>(${fmt1(minMit.totalNegated)}–${fmt1(maxMit.totalNegated)} negated)</small></div>
                                 </div>
                             </div>
 
@@ -2993,7 +3009,7 @@ class GameController {
             ? EquipmentFactory.formatItemUpgradesShort(item)
             : '';
         const levelUpgradesHtml = upgShort
-            ? `<div class="item-subpower-line" style="color:#fcd34d;">🔼 <strong>Lv.${item.level || 1} Upgrades:</strong> ${upgShort}</div>`
+            ? `<div class="item-subpower-line" style="color:#ffd042;">🔼 <strong>Lv.${item.level || 1} Upgrades:</strong> ${upgShort}</div>`
             : '';
 
         let expBarHtml = '';
@@ -3241,7 +3257,7 @@ class GameController {
         if (this.lairEntryBody) {
             this.lairEntryBody.innerHTML = `
                 <p>The <strong>${bossFull}</strong> lies defeated at your feet. Beyond the shattered summit archway yawns the entrance to the <strong>${bossLabel}'s lair</strong>, gleaming with unfathomable gold and ancient power.</p>
-                <p style="color:#94a3b8;font-size:0.86rem;">Do you want to enter the <strong>${bossLabel}'s lair</strong>?</p>
+                <p style="color:#8e9ab0;font-size: 18px; font-family: var(--type-bold);">Do you want to enter the <strong>${bossLabel}'s lair</strong>?</p>
             `;
         }
         if (this.lairEntryActions) {
@@ -3288,7 +3304,7 @@ class GameController {
                     You descend into the ${bossLabel}'s lair. Mountains of gold, priceless relics, and pulsing tides of ancient power surround you. You have defeated the ${bossLabel} and claimed all that it owned… and it feels… <strong>good</strong>.
                 </div>
                 <p>The darkness of the summit coils around <strong>${this.player.name}</strong>. Your gear, your stats, your strength—everything you forged now crowns the Mountains as the new <strong>Forsaken Hero</strong> (infused with ${dragonHpMin.toLocaleString()}–${dragonHpMax.toLocaleString()} HP).</p>
-                <p style="color:#94a3b8;font-size:0.84rem;">A new era begins. Another adventurer will rise south of Oakhaven to challenge the <strong>Forsaken Hero</strong>.</p>
+                <p style="color:#8e9ab0;font-size: 18px; font-family: var(--type-bold);">A new era begins. Another adventurer will rise south of Oakhaven to challenge the <strong>Forsaken Hero</strong>.</p>
                 ${cheekyHintHtml}
             `;
         }
@@ -3651,9 +3667,9 @@ class GameController {
             return `
                 <button type="button" class="level-stat-choice-btn" data-djinn-attr="${ak}" style="padding:9px 10px;">
                     <div class="stat-choice-header" style="padding-bottom:4px;">
-                        <span style="font-size:0.86rem;">${def.icon} ${def.name}</span>
+                        <span style="font-size: 18px; font-family: var(--type-bold);">${def.icon} ${def.name}</span>
                     </div>
-                    <div class="modal-desc" style="font-size:0.73rem;">${def.desc}</div>
+                    <div class="modal-desc" style="font-size: 18px; font-family: var(--type-bold);">${def.desc}</div>
                 </button>
             `;
         }).join('') + `</div><button type="button" id="btn-djinn-back" class="secondary-btn wish-back-btn">← Back to Wishes</button>`;
@@ -3903,14 +3919,14 @@ class GameController {
     }
 
     formatDeltaBadge(delta, suffix = '', decimals = 1) {
-        if (Math.abs(delta) < 1e-6) return `<span style="color:#94a3b8;">(±0${suffix})</span>`;
+        if (Math.abs(delta) < 1e-6) return `<span style="color:#8e9ab0;">(±0${suffix})</span>`;
         const sign = delta > 0 ? '+' : '';
         const color = delta > 0 ? '#4ade80' : '#f87171';
         const valStr = Math.abs(delta) >= 10000
             ? (decimals === 0 ? fci(Math.abs(delta)) : fc(Math.abs(delta)))
             : (decimals === 0 ? Math.round(Math.abs(delta)) : Math.abs(delta).toFixed(decimals));
         const signedStr = delta < 0 ? `-${valStr}` : `${sign}${valStr}`;
-        return `<span style="color:${color};font-weight:700;">(${signedStr}${suffix})</span>`;
+        return `<span style="color:${color};">(${signedStr}${suffix})</span>`;
     }
 
     formatItemInnateBonusesDetailed(item) {
@@ -4026,8 +4042,8 @@ class GameController {
                             <span>• EXP ${fmt1(item.exp || 0)}/${fmt1(item.expToNextLevel || 100)}</span>
                         </div>
                         ${upgStr ? `<div class="diablo-item-upgrades">🔼 Lv.${item.level || 1} Upgrades: ${upgStr}</div>` : ''}
-                        ${enhList ? `<div class="diablo-item-upgrades" style="color:#fde047;">✨ ${enhList}</div>` : ''}
-                        ${subNote ? `<div class="diablo-item-meta" style="color:#93c5fd;">${subNote}</div>` : ''}
+                        ${enhList ? `<div class="diablo-item-upgrades" style="color:#ffd042;">✨ ${enhList}</div>` : ''}
+                        ${subNote ? `<div class="diablo-item-meta" style="color:#5cb8f4;">${subNote}</div>` : ''}
                     </div>
                 </div>
             `;
@@ -4573,7 +4589,7 @@ class GameController {
                 ? EquipmentFactory.formatItemUpgradesShort(item)
                 : '';
             const upgLine = upgShort
-                ? `<div>• <strong>Lv.${item.level || 1} Upgrades:</strong> <span style="color:#fcd34d;">${upgShort}</span></div>`
+                ? `<div>• <strong>Lv.${item.level || 1} Upgrades:</strong> <span style="color:#ffd042;">${upgShort}</span></div>`
                 : '';
             const offHandPenaltyNote = (slotKey === 'offHand' && item.canOffHand)
                 ? `<div>• <strong>Off-Hand (0.5×):</strong> <strong>${fmt1(p.offHandMinAtk)}–${fmt1(p.offHandMaxAtk)} Dmg</strong> + full innate bonuses</div>`
@@ -4651,7 +4667,7 @@ class GameController {
                     <div class="tt-body">
                         <div>• Next Drink Heal Cap: <strong>+${fmt1(healAmt)} HP</strong> [min(${Math.round(nextCfg.healPct * 100)}% Max HP = ${fmt1(p.maxHp * nextCfg.healPct)}, CON×${nextCfg.conMult} = ${fmt1(p.con * nextCfg.conMult)})]</div>
                         ${nextCfg.shields && nextCfg.shields.length > 0 ? `<div>• Life Shield Granted: <strong>${nextCfg.shields.map(s => `${Math.round(s * 100)}% (${fmt1(p.maxHp * s)} HP)`).join(' + ')}</strong></div>` : ''}
-                        <div style="margin-top:4px;font-weight:700;color:#fbbf24;">Potion Pouch Inventory (FIFO — Lowest Tier Used First):</div>
+                        <div style="margin-top:4px;color:#ffd042;">Potion Pouch Inventory (FIFO — Lowest Tier Used First):</div>
                         ${pouchLines}
                         <div>• Currently Sold in Shops: <strong>${curShopCfg.name}</strong> (${p.getDiscountedCost(curShopCfg.cost)}g)</div>
                     </div>
@@ -4751,7 +4767,7 @@ class GameController {
                 const ohw = p.offHandWeapon;
                 const wTier = EquipmentFactory.getItemTier(w);
                 const wUpg = EquipmentFactory.formatItemUpgradesShort(w);
-                const wUpgLine = wUpg ? `<div>• <strong>Main Hand Upgrades:</strong> <span style="color:#fcd34d;">${wUpg}</span></div>` : '';
+                const wUpgLine = wUpg ? `<div>• <strong>Main Hand Upgrades:</strong> <span style="color:#ffd042;">${wUpg}</span></div>` : '';
                 const totLow = round1(p.minAtk + (ohw ? p.offHandMinAtk : 0));
                 const totHigh = round1(p.maxAtk + (ohw ? p.offHandMaxAtk : 0));
                 const dualNote = ohw
@@ -4889,7 +4905,7 @@ class GameController {
                     <div class="tt-formula">HP: ${fmt1(m.currentHp)}/${fmt1(m.maxHp)} | Dmg: ${fmt1(m.minAtk)}–${fmt1(m.effectiveMaxAtk || m.maxAtk)} (${m.damageType})</div>
                     <div class="tt-body">
                         <div>• Core Traits: HP <strong>${(m.traits.hp || 0).toLocaleString()}</strong>, MinD <strong>${(m.traits.minDmg || 0).toLocaleString()}</strong>, MaxD <strong>${(m.traits.maxDmg || 0).toLocaleString()}</strong>, Arm <strong>${(m.traits.armor || 0).toLocaleString()}</strong>, M.Arm <strong>${(m.traits.magicArmor || 0).toLocaleString()}</strong>${legacyNote}</div>
-                        ${attrBadges.length > 0 ? `<div>• Attributes (${attrBadges.length}): <strong style="color:#d8b4fe;">${attrBadges.join(' • ')}</strong></div>` : ''}
+                        ${attrBadges.length > 0 ? `<div>• Attributes (${attrBadges.length}): <strong style="color:#ebbeff;">${attrBadges.join(' • ')}</strong></div>` : ''}
                         <div>• Armor: <strong>${(m.armor || 0).toLocaleString()}</strong> (-${mPhysPct}%, Flat -${ArmorSystem.getFlatNegation(m.armor || 0)}, K=${mPhysK.toLocaleString()}) | M.Armor: <strong>${(m.magicArmor || 0).toLocaleString()}</strong> (-${mMagPct}%, Flat -${ArmorSystem.getFlatNegation(m.magicArmor || 0)}, K=${mMagK.toLocaleString()})</div>
                         ${m.bleedDmgPerTick > 0 ? `<div>• 🩸 Bleeding: <strong>${fmt1(m.bleedDmgPerTick)} dmg/tick (${m.bleedStacks}x)</strong></div>` : ''}
                         ${(m.poisonedCurrentAttack || m.poisonRounds > 0) ? `<div>• ☠️ Poisoned: <strong>Next attack damage halved (-50%)</strong></div>` : ''}
@@ -5551,7 +5567,7 @@ class GameController {
                         <div>• <strong>Boss Defeat Rewards:</strong> Grants a full current level's EXP + <strong>bonus Stat Points</strong> (1 / 3 / 9 / 27 / 81), unlocks new equipment slots in all shops, reveals all shrines in that region, and <strong>doubles the power of every remaining uncollected shrine</strong> on the map.</div>
                         <div>• <strong>Auto-Clear Previous Region:</strong> Once you defeat a region's Boss (e.g., Forest Boss), encounters in the <em>previous</em> region (Plains) resolve instantly for full Gold &amp; EXP without opening combat.</div>
                         <div>• <strong>Permadeath &amp; Corpses:</strong> If you die, your body remains on the map holding <strong>up to 3 random equipped items</strong> (reset to <strong>Lv.1 / 0 EXP</strong>, keeping their region &amp; enhancements; bag items are lost) and your gold (10%–20% recovered, boosted by CHA). Dying to a Boss places your body <strong>1 tile South</strong> of the Boss Lair so you can reclaim it safely.</div>
-                        <div>• <strong>Shrine Discovery:</strong> Any shrine visible on your 9×9 screen is automatically recorded on your World Map (<strong>M</strong>).</div>
+                        <div>• <strong>Shrine Discovery:</strong> Step onto a shrine with a lit ring to gain its stat, once. Any shrine visible on your 9×9 screen is automatically recorded on your World Map (<strong>M</strong>).</div>
                     </div>
                 </div>
                 <div class="guide-section">
@@ -5782,11 +5798,11 @@ class GameController {
                     </div>
                     <div class="inv-stat-chip is-combat hoverable-info" data-tooltip="armor" title="Physical Armor: ${p.totalArmor.toLocaleString()} • Oppressive: -${oppPct}%">
                         <span class="inv-stat-chip-label">🛡️ Arm</span>
-                        <span class="inv-stat-chip-val">${fci(p.totalArmor)}${oppPct > 0 ? ` <small style="color:#fbbf24;">(-${oppPct}%)</small>` : ''}</span>
+                        <span class="inv-stat-chip-val">${fci(p.totalArmor)}${oppPct > 0 ? ` <small style="color:#ffd042;">(-${oppPct}%)</small>` : ''}</span>
                     </div>
                     <div class="inv-stat-chip is-combat hoverable-info" data-tooltip="magic-armor" title="Magic Armor: ${p.totalMagicArmor.toLocaleString()} • Clever: -${clvPct}%">
                         <span class="inv-stat-chip-label">🔮 M.Arm</span>
-                        <span class="inv-stat-chip-val">${fci(p.totalMagicArmor)}${clvPct > 0 ? ` <small style="color:#c084fc;">(-${clvPct}%)</small>` : ''}</span>
+                        <span class="inv-stat-chip-val">${fci(p.totalMagicArmor)}${clvPct > 0 ? ` <small style="color:#b26ae2;">(-${clvPct}%)</small>` : ''}</span>
                     </div>
                     <div class="inv-stat-chip is-combat is-gold hoverable-info" data-tooltip="gold" title="Gold: ${Math.round(p.gold || 0).toLocaleString()}g">
                         <span class="inv-stat-chip-label">💰 Gold</span>
@@ -5994,76 +6010,43 @@ class GameController {
 
             const invStageEl = this.inventoryPaperdollPane.querySelector('#inv-paperdoll-model-stage');
             const invHeroCanvas = this.inventoryPaperdollPane.querySelector('#inv-paperdoll-hero-canvas');
-            const nativeHotspotBounds = {
-                head:     [42, 16, 78, 56],
-                amulet:   [51, 53, 69, 65],
-                chest:    [41, 63, 79, 78],
-                trousers: [44, 77, 76, 92],
-                boots:    [41, 90, 79, 102],
-                cloak:    [24, 42, 45, 62],
-                offHand:  [10, 56, 43, 88],
-                mainHand: [77, 16, 112, 74],
-                ring:     [77, 62, 92, 77]
+            // Click areas in sprite pixels, measured from between the hero's feet
+            const spriteHotspots = {
+                head: [-8, -31, 8, -18], amulet: [-3, -18, 3, -15], chest: [-6, -15, 6, -8], trousers: [-6, -8, 6, -4], boots: [-7, -4, 7, 2],
+                cloak: [6, -20, 13, -13], offHand: [6, -13, 17, 0], ring: [6, -17, 11, -13], mainHand: [-22, -24, -8, -2]
             };
 
             const redrawPaperdollHero = (hoverSlot = null) => {
-                if (!invHeroCanvas || !invStageEl || typeof HeroBattlerRenderer === 'undefined') return;
+                if (!invHeroCanvas || !invStageEl || typeof HeroSprite === 'undefined') return;
                 const stageW = invStageEl.clientWidth || 158;
                 const stageH = invStageEl.clientHeight || 224;
-                // Native supersampled HiDPI resolution matching the exact 1:1 stage aspect ratio (zero stretching!)
-                const dpr = Math.max(2.5, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+                const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
                 const targetW = Math.max(1, Math.round(stageW * dpr));
                 const targetH = Math.max(1, Math.round(stageH * dpr));
                 if (invHeroCanvas.width !== targetW || invHeroCanvas.height !== targetH) {
                     invHeroCanvas.width = targetW;
                     invHeroCanvas.height = targetH;
                 }
-
-                // Choose maximal uniform scale based on equipped silhouette so hero fills the card cleanly with zero clipping!
-                const eq = p.equipment || {};
-                const hasWideMain = !!eq.mainHand;
-                const hasWideOff = !!eq.offHand;
-                const hasTallTop = !!(eq.head || hasWideMain);
-                const needW = p.canFly ? 106 : ((hasWideMain && hasWideOff) ? 98 : ((hasWideMain || hasWideOff) ? 90 : 68));
-                const needH = hasTallTop ? 108 : 98;
-                const midY = hasTallTop ? 62 : 68;
-                const s = Math.min(stageW / needW, stageH / needH);
-                const tx = stageW * 0.5;
-                const ty = stageH * 0.5;
-
-                // Position all 9 invisible anatomical click hitboxes using the exact same uniform transform!
+                // Largest whole-number enlargement that fits, so every pixel stays square
+                const wide = p.equipment && (p.equipment.mainHand || p.equipment.offHand) || p.canFly;
+                const k = Math.max(1, Math.floor(Math.min(targetW / (wide ? 46 : 28), targetH / 42)));
+                const footX = Math.round(targetW / 2), footY = Math.round(targetH / 2 + 17 * k);
                 invStageEl.querySelectorAll('.paperdoll-hotspot[data-pd-slot]').forEach(hs => {
-                    const sk = hs.getAttribute('data-pd-slot');
-                    const b = nativeHotspotBounds[sk];
+                    const b = spriteHotspots[hs.getAttribute('data-pd-slot')];
                     if (!b) return;
-                    const x1 = tx + (b[0] - 60) * s;
-                    const y1 = ty + (b[1] - midY) * s;
-                    const x2 = tx + (b[2] - 60) * s;
-                    const y2 = ty + (b[3] - midY) * s;
-                    const clampedLeft = Math.max(0, Math.min(stageW - 12, x1));
-                    const clampedTop = Math.max(0, Math.min(stageH - 12, y1));
-                    const w = Math.max(12, Math.min(stageW - clampedLeft, x2 - clampedLeft));
-                    const h = Math.max(12, Math.min(stageH - clampedTop, y2 - clampedTop));
-                    hs.style.left = `${clampedLeft}px`;
-                    hs.style.top = `${clampedTop}px`;
-                    hs.style.width = `${w}px`;
-                    hs.style.height = `${h}px`;
+                    const left = Math.max(0, (footX + b[0] * k) / dpr), top = Math.max(0, (footY + b[1] * k) / dpr);
+                    hs.style.left = `${left}px`;
+                    hs.style.top = `${top}px`;
+                    hs.style.width = `${Math.min(stageW - left, (b[2] - b[0]) * k / dpr)}px`;
+                    hs.style.height = `${Math.min(stageH - top, (b[3] - b[1]) * k / dpr)}px`;
                 });
-
                 const invHeroCtx = invHeroCanvas.getContext('2d');
                 if (!invHeroCtx) return;
-                invHeroCtx.clearRect(0, 0, invHeroCanvas.width, invHeroCanvas.height);
-                invHeroCtx.save();
-                // Identical X and Y scale (s * dpr) -> mathematically zero distortion, razor-sharp upscaled vector art!
-                invHeroCtx.translate(tx * dpr, ty * dpr);
-                invHeroCtx.scale(s * dpr, s * dpr);
-                invHeroCtx.translate(-60, -midY);
-                HeroBattlerRenderer.drawHero(invHeroCtx, p, 120, 120, 0, {
-                    highlightSlot: activeSlot,
-                    hoverSlot,
-                    highDetail: true
-                });
-                invHeroCtx.restore();
+                invHeroCtx.clearRect(0, 0, targetW, targetH);
+                const light = hoverSlot || activeSlot;
+                const img = HeroSprite.frame(p, 'down', 'idle', Math.floor((this.animTick || 0) / 12) % HeroSprite.FRAMES.idle, light);
+                blitPixels(invHeroCtx, img, footX - HeroSprite.OX * k, footY - HeroSprite.OY * k, img.width * k, img.height * k);
+                this._paperdoll = { canvas: invHeroCanvas, redraw: () => redrawPaperdollHero(hoverSlot) };
             };
             redrawPaperdollHero(null);
             if (typeof requestAnimationFrame === 'function') {
@@ -6450,7 +6433,7 @@ class GameController {
                 </div>
 
                 <div class="admin-section">
-                    <div class="admin-section-title">👨‍🌾 Goodman &amp; Run State</div>
+                    <div class="admin-section-title">👨 Goodman &amp; Run State</div>
                     <div class="admin-grid-2">
                         <label>Death Count
                             <input type="number" id="admin-death-count" value="${this.runState.deathCount}" min="0" step="1" />
@@ -6466,9 +6449,9 @@ class GameController {
                         <button type="button" id="admin-btn-toggle-titangrip" class="admin-btn ${p.canDualWield2H ? 'success' : ''}" title="Grant/Remove Titan's Grip (2H Dual-Wield)">⚔️ 2H DW: ${p.canDualWield2H ? 'ON' : 'OFF'}</button>
                         <button type="button" id="admin-btn-wipe-save" class="admin-btn danger" title="Clear browser auto-save from localStorage">🗑️ Wipe Auto-Save</button>
                     </div>
-                    <div style="font-size:0.7rem;color:#94a3b8;margin-top:5px;">
-                        Mountains Boss: <strong style="color:#fde68a;">${this.runState.forsakenHeroBoss ? `Forsaken Hero (${this.runState.forsakenHeroBoss.heroName} Lv.${this.runState.forsakenHeroBoss.level})` : 'Ancient Dragon'}</strong> • Cycles: <strong>${this.runState.lairCyclesCount || 0}</strong>
-                        ${this.runState.forsakenHeroBoss ? ` <button type="button" id="admin-btn-reset-dragon" class="admin-btn" style="padding:1px 6px;font-size:0.65rem;margin-left:4px;">Reset to Dragon</button>` : ''}
+                    <div style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-top:5px;">
+                        Mountains Boss: <strong style="color:#fff2a6;">${this.runState.forsakenHeroBoss ? `Forsaken Hero (${this.runState.forsakenHeroBoss.heroName} Lv.${this.runState.forsakenHeroBoss.level})` : 'Ancient Dragon'}</strong> • Cycles: <strong>${this.runState.lairCyclesCount || 0}</strong>
+                        ${this.runState.forsakenHeroBoss ? ` <button type="button" id="admin-btn-reset-dragon" class="admin-btn" style="padding:1px 6px;font-size: 14px; font-family: var(--type-tall);margin-left:4px;">Reset to Dragon</button>` : ''}
                     </div>
                 </div>
             </div>
@@ -6593,7 +6576,7 @@ class GameController {
         const attrKeys = Array.isArray(e.attributes) ? e.attributes : [];
         const attrsBarHtml = attrBadges.length > 0
             ? attrBadges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('')
-            : `<span style="font-size:0.66rem;color:#64748b;">No active attributes</span>`;
+            : `<span style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;">No active attributes</span>`;
 
         const attrInputsHtml = attrKeys.length > 0
             ? `<div class="admin-enemy-attrs-inputs">
@@ -6611,7 +6594,7 @@ class GameController {
                     <div>
                         <strong>${e.isBoss ? '👑 ' : (e.isSpecial ? '✨ ' : '')}${e.name} (T${e.tier})</strong>
                         <span class="admin-enemy-tp-badge ${tpMismatch ? 'mismatch' : ''}" data-enemy-tp-badge>${tpSum.toLocaleString()} / ${e.traitPoints.toLocaleString()} TP</span>
-                        <div class="admin-enemy-summary-line" data-enemy-summary style="font-size:0.69rem;color:#94a3b8;margin-top:2px;">${this.buildAdminEnemySummaryLine(e)}</div>
+                        <div class="admin-enemy-summary-line" data-enemy-summary style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-top:2px;">${this.buildAdminEnemySummaryLine(e)}</div>
                     </div>
                     <button type="button" class="admin-fight-btn" data-fight-enemy="${e.id}">⚔️ Fight</button>
                 </div>
@@ -6920,19 +6903,19 @@ class GameController {
         const hpMin = 1 + (snap.traitPoints || 75497472) * 4;
         const hpMax = 1 + (snap.traitPoints || 75497472) * 5;
         return `
-            <div class="admin-enemy-card" style="border-color:rgba(239,68,68,0.5);">
+            <div class="admin-enemy-card" style="border-color:#ea4f48;">
                 <div class="admin-enemy-header">
                     <div>
                         <strong>👑 Forsaken Hero (${snap.heroName} Lv.${snap.level})</strong>
-                        <div style="font-size:0.69rem;color:#94a3b8;margin-top:2px;">
+                        <div style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-top:2px;">
                             ${snap.damageType === 'magical' ? '🔮 Magic' : '⚔️ Phys'} ${fmt1(snap.minAtk)}–${fmt1(snap.maxAtk)} | ❤️ ${hpMin.toLocaleString()}–${hpMax.toLocaleString()} | 🛡️ ${snap.armor} | 🔮 ${snap.magicArmor}
                         </div>
-                        <div style="font-size:0.67rem;color:#fde68a;margin-top:2px;">Gear: ${snap.weaponSummary || 'Fists'}</div>
+                        <div style="font-size: 18px; font-family: var(--type-bold);color:#fff2a6;margin-top:2px;">Gear: ${snap.weaponSummary || 'Fists'}</div>
                     </div>
                     <button type="button" class="admin-fight-btn" data-fight-enemy="forsaken_hero">⚔️ Fight</button>
                 </div>
                 <div class="admin-enemy-attrs-bar">
-                    ${badges.length > 0 ? badges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('') : `<span style="font-size:0.66rem;color:#64748b;">No active attributes</span>`}
+                    ${badges.length > 0 ? badges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('') : `<span style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;">No active attributes</span>`}
                 </div>
             </div>
         `;
@@ -6955,7 +6938,7 @@ class GameController {
             const badges = Mob.formatEnemyAttributeBadges(enemyCfg);
             attrsBar.innerHTML = badges.length > 0
                 ? badges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('')
-                : `<span style="font-size:0.66rem;color:#64748b;">No active attributes</span>`;
+                : `<span style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;">No active attributes</span>`;
         }
     }
 
@@ -6991,8 +6974,22 @@ class GameController {
     // =========================================================================
     // MAIN RENDER LOOP
     // =========================================================================
+    // Chooses the tune for what is on screen; it starts only once the player has clicked into the game.
+    // A fight ends with the victory tune; the region's tune then goes on from where it stopped
+    updateMusic() {
+        const sm = window.soundManager, ce = this.combatEngine;
+        if (!sm || !sm.ctx) return;
+        const shown = (el) => !!el && el.classList.contains('active');
+        let tune = this.player ? this.gameMap.getBiome(this.player.x, this.player.y) : null;
+        if (shown(this.townModal)) tune = 'town';
+        if (ce && shown(ce.modal)) tune = ce.victoryShown ? 'victory' : ce.mob && this.player.isAlive() ? (ce.mob.isBoss ? 'boss' : 'battle') : null;
+        if (this.isPlayerDead || shown(this.charCreateModal) || shown(this.saveResumeModal)) tune = null;
+        sm.setScene(tune);
+    }
+
     startRenderLoop() {
         this.lastFrameTime = performance.now();
+        if (typeof MapArt !== 'undefined') MapArt.prepare();
         const loop = (now) => {
             const ts = typeof now === 'number' ? now : performance.now();
             const dtSec = Math.min(0.05, Math.max(0.001, (ts - (this.lastFrameTime || ts)) / 1000));
@@ -7003,9 +7000,12 @@ class GameController {
             } else {
                 this.processHeldMovement();
             }
-            if (this.ctx) {
+            // Behind an open window the map is dimmed and blurred, so a slow refresh is enough there
+            if (this.ctx && (this.animTick % 12 === 0 || !this.isAnyModalOpen())) {
                 this.gameMap.render(this.ctx, this.player, this.animTick);
             }
+            if (this.animTick % 15 === 0) this.updateMusic();
+            if (this._paperdoll && this.animTick % 12 === 0 && this._paperdoll.canvas.offsetParent) this._paperdoll.redraw();
             if (this.charCreateModal && this.charCreateModal.classList.contains('active') && this.charPreviewCtx && typeof HeroBattlerRenderer !== 'undefined') {
                 const pw = this.charPreviewCanvas ? this.charPreviewCanvas.width : 144;
                 const ph = this.charPreviewCanvas ? this.charPreviewCanvas.height : 128;

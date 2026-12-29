@@ -1,6 +1,6 @@
 // entity.js - Core Stats, 1-Decimal HP/Damage/EXP, Charisma Economy, Per-Slot Inventories, Ranged 2H, Nerfed Shields & 5-Region Enemies
 
-const GAME_VERSION = '0.4.10';
+const GAME_VERSION = '0.6.0';
 
 function round1(val) {
     return Math.round((Number(val) || 0) * 10) / 10;
@@ -939,7 +939,7 @@ const GAME_CONFIG = {
             exp: 2048, goldMin: 150, goldMax: 220, color: '#b45309', spawnWeight: 25.0
         }),
         fire_beatle: createTraitEnemyConfig({
-            id: 'fire_beatle', name: 'Fire Beatle', biome: 'Desert', tier: 11, traitPoints: 12288,
+            id: 'fire_beatle', name: 'Fire Beetle', biome: 'Desert', tier: 11, traitPoints: 12288,
             attributes: ['oppressive', 'stun', 'double'],
             traits: { hp: 7800, minDmg: 840, maxDmg: 1960, armor: 300, magicArmor: 160, oppressive: 440, stun: 368, double: 420 },
             exp: 4096, goldMin: 250, goldMax: 360, color: '#ea580c', spawnWeight: 12.5

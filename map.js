@@ -124,6 +124,221 @@ class NoiseGenerator {
     }
 }
 
+// =============================================================================
+// 8-BIT MAP ART (24 x 24 pixels per tile; see the art rules in combat_sprites.js)
+// Pictures are made once, kept, and stamped each frame. Nothing here affects
+// movement, encounters, saves or map layout.
+// =============================================================================
+const MAP_PX = 24;                                // art pixels per tile
+
+class MapArt {
+    static get available() { return typeof document !== 'undefined' && typeof Px !== 'undefined'; }
+    static rng(seed) { let s = (seed * 2654435761 >>> 0) || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+    static hash(x, y, k = 0) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(k, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+    // Gentle random field used to give borders between grounds a ragged, natural edge
+    static drift(x, y, k) { const S = 5, a = Math.floor(x / S), b = Math.floor(y / S), u = x / S - a, v = y / S - b, h = MapArt.hash; return (h(a, b, k) * (1 - u) + h(a + 1, b, k) * u) * (1 - v) + (h(a, b + 1, k) * (1 - u) + h(a + 1, b + 1, k) * u) * v; }
+
+    // [ground, darker marks, lighter marks] for safest / riskier / deadliest ground
+    static GROUND = {
+        Plains: { light: ['g2', 'g3', 'g1'], medium: ['g3', 'g4', 'g2'], dark: ['o3', 'o4', 'o2'] },
+        Forest: { light: ['f1', 'f2', 'g2'], medium: ['f2', 'f3', 'f1'], dark: ['f3', 'f4', 'f2'] },
+        Desert: { light: ['d2', 'd3', 'd1'], medium: ['d3', 'd4', 'd2'], dark: ['d4', 'e6', 'd3'] },
+        Hills: { light: ['o1', 'o2', 'd1'], medium: ['o2', 'o3', 'o1'], dark: ['o3', 'o4', 'o2'] },
+        Mountains: { light: ['s1', 's2', 'w'], medium: ['s2', 's3', 's1'], dark: ['s3', 's4', 's2'] }
+    };
+    // [surface, edge, stones]
+    static ROADS = { Plains: ['d3', 'e5', 'd2'], Forest: ['e5', 'e7', 'e4'], Desert: ['d1', 'd4', 'w'], Hills: ['s2', 's4', 's1'], Mountains: ['b1', 's3', 'w'] };
+
+    static texture(biome, shade) {
+        return FrameStore.get(`ground:${biome}:${shade}`, () => {
+            const S = MAP_PX * 4, [base, lo, hi] = (MapArt.GROUND[biome] || MapArt.GROUND.Plains)[shade], p = new Px(S, S), r = MapArt.rng({ light: 3, medium: 7, dark: 11 }[shade] + biome.length * 17), W = (n) => ((Math.floor(n) % S) + S) % S;
+            const put = (c, ...xy) => { for (let i = 0; i < xy.length; i += 2) p.put(W(xy[i]), W(xy[i + 1]), c); };
+            p.buf.fill(PAL_INDEX[base]);
+            for (let i = 0; i < 88; i++) {
+                const x = r() * S, y = r() * S, c = r() < 0.62 ? lo : hi;
+                if (biome === 'Desert') { const l = 4 + r() * 6; for (let k = 0; k < l; k++) put(c, x + k, y + (k > l / 2 ? 1 : 0)); if (i % 3 === 0) put(hi, x + 1, y - 1, x + 2, y - 1); }
+                else if (biome === 'Mountains') { if (i % 3 === 0) put(c, x, y, x + 1, y, x + 2, y + 1, x + 3, y + 1, x + 1, y + 1); else put(c, x, y, x + 1, y); }
+                else if (i % 4 === 0) put(c, x, y, x + 1, y - 1, x + 2, y - 2, x + 3, y, x + 4, y - 1); else put(c, x, y, x, y - 1, x + 2, y);
+            }
+            return p.buf;
+        });
+    }
+
+    // One finished ground tile. phase (0-3) moves the water
+    static groundTile(map, wx, wy, phase) {
+        const N = MAP_PX, p = new Px(N, N), tile = map.getTile(wx, wy), mask = map.getRoadConnectionsMask(wx, wy), S = N * 4;
+        const wet = (t) => t && (t.type === TILE_TYPES.WATER || t.type === TILE_TYPES.BRIDGE);
+        const at = (X, Y) => { const jx = X + (MapArt.drift(X, Y, 1) - 0.5) * 9, jy = Y + (MapArt.drift(X, Y, 2) - 0.5) * 9; return map.getTile(Math.floor(jx / N), Math.floor(jy / N)); };
+        const paved = tile.type === TILE_TYPES.ROAD || tile.type === TILE_TYPES.TOWN, R = MapArt.ROADS[tile.biome] || MapArt.ROADS.Plains;
+        const arms = [[1, 0, -12], [2, 12, 0], [4, 0, 12], [8, -12, 0]].filter(([b]) => mask & b);
+        // Most tiles lie inside one kind of ground: copy the texture instead of working out each pixel
+        const own = map.groundShade(tile); let plain = !paved && !wet(tile) && tile.type !== TILE_TYPES.BORDER;
+        for (let dy = -1; plain && dy <= 1; dy++) for (let dx = -1; plain && dx <= 1; dx++) { const t = map.getTile(wx + dx, wy + dy); plain = !!t && !wet(t) && t.type !== TILE_TYPES.BORDER && t.biome === tile.biome && map.groundShade(t) === own; }
+        if (plain) {
+            const tex = MapArt.texture(tile.biome, own), X = (((wx * N) % S) + S) % S, Y = (((wy * N) % S) + S) % S;
+            for (let y = 0; y < N; y++) p.buf.set(tex.subarray((Y + y) * S + X, (Y + y) * S + X + N), y * N);
+        } else for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+            const X = wx * N + x, Y = wy * N + y, t = at(X, Y);
+            if (!t || t.type === TILE_TYPES.BORDER) { p.put(x, y, 'ink'); continue; }
+            if (wet(t)) {
+                const up = at(X, Y - 2), near = !wet(at(X, Y + 1)) || !wet(at(X - 1, Y)) || !wet(at(X + 1, Y));
+                let c = 'b3';
+                const wave = MapArt.hash(Math.floor((X + phase * 2) / 5), Math.floor(Y / 3), 6), deep = MapArt.drift(X * 0.35, Y * 0.35, 9);
+                if (deep > 0.62) c = 'b4';
+                if (wave > 0.86 && Y % 3 === 0) c = deep > 0.62 ? 'b3' : 'b2';
+                if (up && !wet(up)) c = 'b5'; else if (near) c = (X + Y + phase) % 4 ? 'b1' : 'b2';
+                p.put(x, y, c); continue;
+            }
+            const shade = map.groundShade(t), pal = MapArt.GROUND[t.biome] || MapArt.GROUND.Plains;
+            let c = PAL_NAMES[MapArt.texture(t.biome, shade)[(((Y % S) + S) % S) * S + (((X % S) + S) % S)] - 1];
+            const below = at(X, Y + 1); if (below && wet(below)) c = pal.dark[1];
+            if (paved) {
+                const cx = x - 11.5, cy = y - 11.5; let d = Math.hypot(cx, cy);
+                for (const [, ax, ay] of arms) { const u = Math.max(0, Math.min(1, (cx * ax + cy * ay) / 144)); d = Math.min(d, Math.hypot(cx - ax * u, cy - ay * u)); }
+                const w = 5.4 + (MapArt.drift(X, Y, 4) - 0.5) * 2.4 + (tile.type === TILE_TYPES.TOWN ? 5 : 0);
+                if (d < w) { const n = MapArt.hash(X >> 1, Y >> 1, 8); c = d > w - 1.2 ? R[1] : n > 0.84 ? R[2] : n < 0.1 ? R[1] : R[0]; }
+            }
+            p.put(x, y, c);
+        }
+        if (tile.type === TILE_TYPES.GROUND) MapArt.finds(p, tile.biome, map.groundShade(tile), wx, wy);
+        if (tile.type === TILE_TYPES.BRIDGE) MapArt.bridge(p, tile.bridgeDir !== 'horizontal', tile.biome);
+        return p.canvas();
+    }
+
+    // Small things on the ground: flowers, mushrooms, bones, stones, snow
+    static finds(p, biome, shade, wx, wy) {
+        const h = MapArt.hash(wx, wy, 21), x = 4 + Math.floor(MapArt.hash(wx, wy, 22) * 14), y = 5 + Math.floor(MapArt.hash(wx, wy, 23) * 13), dark = shade === 'dark';
+        const flower = (x, y, c) => p.dots(c, x, y - 1, x - 1, y, x + 1, y, x, y + 1).dot(x, y, c === 'y2' ? 'w' : 'y2').dot(x, y + 2, 'g4');
+        const stone = (x, y, r) => p.part(q => q.ball(x, y, 2.6, 1.8, r));
+        if (biome === 'Plains') { if (h < 0.2 && !dark) { const c = ['r2', 'y2', 'w', 'b2', 'k2'][Math.floor(h * 25)]; flower(x, y, c); if (h < 0.1) flower(x > 12 ? x - 6 : x + 6, y + 3, c); } else if (h < 0.27) stone(x, y, ['s1', 's2', 's3']); }
+        else if (biome === 'Forest') { if (h < 0.13) { const c = h < 0.07 ? 'r2' : 'd3'; for (const [a, b] of [[x, y], [x + 5, y + 2]]) p.rect(c, a - 1, b - 1, 4, 2).dots(c, a, b - 2, a + 1, b - 2).dots('w', a, b - 1, a, b + 1, a + 1, b + 1).dot(a + 1, b + 2, 'f4'); } else if (h < 0.2) p.line('e6', x, y, x + 6, y + 2).line('e4', x, y - 1, x + 4, y); }
+        else if (biome === 'Desert') { if (h < 0.06) p.dots('w', x, y, x + 1, y, x + 2, y, x, y - 1, x + 2, y - 1).dots('ink', x + 1, y - 1).line('w', x + 4, y + 1, x + 8, y).dots('w', x + 5, y - 1, x + 7, y + 2); else if (h < 0.14) p.dots('o3', x, y, x + 1, y - 1, x + 2, y - 2, x - 1, y - 1, x - 2, y - 2, x, y - 3); }
+        else if (biome === 'Hills') { if (h < 0.15) p.dots('p2', x, y - 2, x + 2, y - 3, x + 4, y - 1).dots('o4', x, y - 1, x + 1, y, x + 2, y - 2, x + 2, y - 1, x + 4, y, x + 3, y); else if (h < 0.24) stone(x, y, ['s1', 's2', 's3']); }
+        else if (h < 0.12) p.ball(x, y, 4.4, 1.8, ['w', 'w', 's1']); else if (h < 0.19) stone(x, y, ['s2', 's3', 's4']); else if (h < 0.22) p.poly(['w', 'b1', 'b2'], [x - 1, y + 1], [x + 1, y - 5], [x + 3, y + 1]);
+    }
+    static bridge(p, vertical, biome) {
+        const stone = biome === 'Hills' || biome === 'Mountains', [a, b, c] = stone ? ['s1', 's2', 's4'] : ['e3', 'e4', 'e7'];
+        const put = (u, v, col) => vertical ? p.put(u, v, col) : p.put(v, u, col);
+        for (let v = 0; v < 24; v++) for (let u = 4; u < 20; u++) put(u, v, u === 4 || u === 19 ? 'ink' : u === 5 || u === 18 ? (v % 8 < 2 ? a : c) : v % 4 === 3 ? c : stone && (u + (v >> 2) * 3) % 6 === 0 ? c : v % 4 === 0 ? a : b);
+    }
+
+    // --- standing things: 80 x 84 pixels, tile centre-bottom at (40, 70) ---
+    static OX = 40; static OY = 70;
+    static sprite(key, paint) { return FrameStore.get('map:' + key, () => MapArt.px(paint).canvas()); }
+    static px(paint) { const p = new Px(80, 84, MapArt.OX, MapArt.OY); paint(p); p.outline(); let w = 6; for (let x = -20; x < 20; x++) if (p.get(x, -1) || p.get(x, -2)) w = Math.max(w, Math.abs(x) + 1); for (let y = -1; y <= 2; y++) for (let x = -w; x < w; x++) if ((x + y) % 2 === 0 && !p.get(x, y) && (x / w) ** 2 + (y / 3) ** 2 < 1) p.put(x, y, 'ink'); return p; }
+    static crown(p, R, lobes) { p.part(q => { for (const [x, y, a, b] of lobes) q.ball(x, y, a, b || a * 0.86, R); }); }
+
+    static obstacle(biome, alt, v) {
+        return MapArt.sprite(`obs:${biome}:${alt}:${v}`, (p) => {
+            const rock = (x, w, h, R) => p.part(q => { q.poly(R, [x - w, 0], [x - w * 0.8, -h * 0.55], [x - w * 0.2, -h], [x + w * 0.45, -h * 0.85], [x + w, -h * 0.35], [x + w, 0]); q.line(R[R.length - 1], x + w * 0.1, -h * 0.7, x + w * 0.3, -1); });
+            const pine = (x, h, w) => { p.part(q => q.rect(['e5', 'e6', 'e7'], x - 1.5, -5, 3, 5)); for (let k = 2; k >= 0; k--) p.part(q => q.poly(['f1', 'f2', 'f3', 'f4'], [x, -h + k * h * 0.2], [x + w * (0.55 + k * 0.22), -h + h * (0.42 + k * 0.23)], [x - w * (0.55 + k * 0.22), -h + h * (0.42 + k * 0.23)]), 'f4'); };
+            if (biome === 'Plains') {
+                if (alt && v < 2) { p.part(q => q.limb(['e4', 'e6', 'e7'], [0, 0, 2.6], [0, -11, 2])); MapArt.crown(p, ['g1', 'g2', 'g3', 'g4'], [[-6, -14, 6], [6, -14, 6], [0, -21, 7.6], [0, -14, 7]]); if (v) p.dots('r2', -6, -17, 4, -22, 6, -14, -1, -14, -3, -23); }
+                else if (alt) { MapArt.crown(p, ['g1', 'g2', 'g3', 'g4'], [[-6, -6, 6], [5, -6, 6.4], [0, -10, 6.4]]); p.dots('r2', -7, -8, 3, -11, 6, -5, -1, -6).dots('w', -8, -9, 2, -12); }
+                else { rock(v ? -4 : 0, 7, 12, ['s1', 's2', 's3']); if (v) rock(6, 5, 8, ['s1', 's2', 's3']); p.dots('g3', -10, -1, -9, -2, 9, -1, 10, -2); }
+            } else if (biome === 'Forest') {
+                if (alt && v === 2) { p.part(q => { q.limb(['e5', 'e6', 'e7'], [0, 0, 3.2], [0, -14, 2.4]); q.dots('ink', -1, -7, 0, -7); }); MapArt.crown(p, ['f1', 'f2', 'f3', 'f4'], [[-7, -16, 6.4], [7, -16, 6.4], [0, -24, 8], [0, -16, 7]]); }
+                else if (v === 1) { pine(-5, 26, 7); pine(6, 20, 6); } else pine(0, 31, 9.4);
+            } else if (biome === 'Desert') {
+                if (alt) { const C = ['g1', 'g2', 'g3', 'g4']; p.part(q => q.limb(C, [0, 0, 3], [0, -21, 3])); p.part(q => q.limb(C, [-3, -9, 1.8], [-8, -10, 1.8], [-8, -16, 1.8])); if (v) p.part(q => q.limb(C, [3, -12, 1.8], [8, -13, 1.8], [8, -19, 1.8])); p.dots('w', -1, -18, 1, -13, -1, -8, 1, -4); if (v === 2) p.ball(0, -24, 1.8, 1.4, ['k1', 'k2', 'k2']); }
+                else if (v === 2) { for (const [x, h] of [[-6, 17], [5, 23]]) p.part(q => { q.rect(['w', 'd1', 'd3'], x - 3, -h, 7, h); q.line('d3', x, -h + 3, x, -2); q.rect(['w', 'd1', 'd4'], x - 4, -3, 9, 3); }); p.part(q => q.rect(['w', 'd1', 'd4'], 1, -25, 9, 3)); }
+                else p.part(q => { const h = v ? 22 : 16; q.poly(['y3', 'y4', 'e5'], [-11, 0], [-8, -h * 0.6], [-6, -h], [5, -h], [8, -h * 0.5], [11, 0]); for (let k = 4; k < h; k += 5) q.line('e5', -9, -k, 8, -k); });
+            } else if (biome === 'Hills') {
+                const R = ['s1', 's2', 's3', 's4']; if (alt) { rock(4, 8, 24 + v * 2, R); rock(-5, 7, 15, R); } else { rock(-2, 9, 17 + v * 3, R); if (v) rock(8, 4, 8, R); } p.dots('o1', -10, -2, -9, -3, 9, -2, 10, -3, -4, 0).dots('g3', -8, -1, 8, -1);
+            } else {
+                const pk = (x, h, w) => p.part(q => { q.poly(['s2', 's3', 's4', 's5'], [x - w, 0], [x - w * 0.4, -h * 0.5], [x, -h], [x + w * 0.5, -h * 0.45], [x + w, 0]); q.poly('s5', [x + 1, -h + 6], [x + w * 0.5, -h * 0.45], [x + w, 0], [x + w * 0.2, 0]); q.poly(['w', 'w', 's1'], [x - w * 0.36, -h * 0.62], [x, -h], [x + w * 0.36, -h * 0.6], [x + w * 0.15, -h * 0.52], [x, -h * 0.64], [x - w * 0.16, -h * 0.5]); });
+                if (alt) { pk(6, 21, 7); pk(-3, 30 + v * 2, 9); } else { pk(0, 27 + v * 4, 11); if (v === 1) pk(8, 15, 5); }
+            }
+        });
+    }
+
+    static house(p, x, y, w, h, R, wall = ['w', 'd1', 'd3']) {
+        p.part(q => { q.rect(wall, x - w / 2, y - h, w, h); q.rect('e6', x - 1.5, y - 4, 3, 4); q.dots('y2', x + w / 2 - 3, y - h + 2, x + w / 2 - 3, y - h + 3); });
+        p.part(q => { q.poly(R, [x - w / 2 - 2, y - h + 1], [x - w / 4, y - h - w * 0.42], [x + w / 4, y - h - w * 0.42], [x + w / 2 + 2, y - h + 1]); q.line(R[2], x - w / 4, y - h - 2, x + w / 4, y - h - 2); });
+    }
+    static townPx(biome, f = 0) {
+        return MapArt.px((p) => {
+            const red = ['r1', 'r2', 'r3'], H = MapArt.house;
+            if (biome === 'Plains') {
+                p.part(q => { q.poly(['w', 'd1', 'd3'], [6, 0], [8, -25], [16, -25], [18, 0]); q.rect('e6', 11, -5, 3, 5); q.dots('y2', 11, -15, 12, -15); }); p.part(q => q.poly(red, [6, -24], [12, -32], [18, -24]));
+                H(p, -4, -7, 13, 7, red); H(p, -14, 0, 14, 8, ['y1', 'y3', 'y4']); H(p, 3, 1, 14, 8, red);
+                p.at(12, -24, f * Math.PI / 8 + 0.2, q => { for (let i = 0; i < 4; i++) { q.part(z => { z.line('e6', 0, 0, 0, -13); z.poly(['w', 'w', 'd2'], [1, -4], [5, -4], [5, -14], [1, -14]); }); q.turn(Math.PI / 2); } q.ball(0, 0, 1.6, 1.6, 'e5'); });
+                p.dots('s1', -3, -20 - f, -2, -21 - f, -2, -23 - f, -1, -24 - f);
+            } else if (biome === 'Forest') {
+                p.part(q => { q.poly(['e4', 'e5', 'e6', 'e7'], [-13, 1], [-7, -5], [-6, -22], [6, -22], [7, -5], [13, 1]); }); MapArt.crown(p, ['f1', 'f2', 'f3', 'f4'], [[-14, -26, 9], [14, -26, 9], [-7, -37, 10], [8, -37, 10], [0, -26, 11]]);
+                p.part(q => { q.ball(0, -4, 4, 6, ['y1', 'y2', 'y3']); q.rect('y2', -4, -4, 8, 5); }); H(p, -17, 1, 11, 6, ['g2', 'g3', 'g4'], ['e3', 'e4', 'e6']); H(p, 17, 1, 11, 6, ['g2', 'g3', 'g4'], ['e3', 'e4', 'e6']);
+                p.dots('y1', -11, -18, 11, -19, -3, -31, 7, -34).dots(f % 2 ? 'y1' : 'y3', -11, -17, 11, -18); p.rect('y2', -3, -15, 2, 2).rect('y2', 2, -17, 2, 2);
+            } else if (biome === 'Desert') {
+                const dome = (x, y, w, h) => { p.part(q => { q.rect(['w', 'd1', 'd3'], x - w, y - h, w * 2, h); q.ball(x, y - h, w * 0.4, 1, 'e6'); }); p.part(q => { q.ball(x, y - h, w + 0.6, w * 0.9, ['y1', 'y2', 'y4'], 0, [-99, y - h]); q.line('y2', x, y - h - w * 0.9 - 3, x, y - h - w * 0.9); }); };
+                dome(-12, -2, 4, 21); dome(12, -2, 4, 21); dome(0, 0, 9, 14); p.part(q => { q.ball(0, -3, 3, 5, 'e7'); q.rect('e7', -3, -3, 6, 3); }); p.dots('y2', -12, -14, 11, -14);
+                for (const d of [-1, 1]) { p.part(q => q.limb(['e4', 'e5', 'e6'], [d * 20, 1, 1.2], [d * 19, -11, 1])); p.part(q => { for (const [a, b] of [[-6, 1], [-4, -3], [4, -3], [6, 1]]) q.limb(['g1', 'g2', 'g4'], [d * 19, -12, 1.2], [d * 19 + a, -12 + b, 0.8]); }); }
+                p.part(q => q.ball(0, 4, 8, 2, ['b1', 'b2', 'b3'])); p.dots('w', -4 + f * 2, 4, -3 + f * 2, 4);
+            } else if (biome === 'Hills') {
+                const R = ['s1', 's2', 's3', 's4']; H(p, 15, -4, 14, 8, ['s2', 's3', 's4'], ['s1', 's2', 's3']);
+                p.part(q => { q.poly(R, [-10, 0], [-8, -31], [8, -31], [10, 0]); for (const [x, y] of [[-6, -8], [2, -13], [-5, -19], [3, -25], [4, -5]]) q.line('s3', x, y, x + 3, y); q.rect('e7', -3, -7, 6, 7); q.rect('y2', -1, -20, 2, 4); }); p.part(q => { for (const x of [-10, -4, 2, 8]) q.rect(R, x, -36, 4, 4); q.rect(R, -10, -33, 22, 4); });
+                p.part(q => { q.poly(['y2', 'y3', 'r2'], [-4, -36], [-5 + f % 2, -42], [-1, -40], [[0, 1, 0, -1][f], -49], [2, -41], [5 - f % 2, -43], [4, -36]); q.ball(0, -38, 2, 2.6, 'y1'); }); p.part(q => q.poly(red, [10, -29], [20, -28 + f % 2], [17, -25], [20, -22 + f % 2], [10, -23])); H(p, -16, 1, 13, 7, ['s2', 's3', 's4'], ['s1', 's2', 's3']);
+            } else {
+                const R = ['s1', 's2', 's3', 's4'], tower = (x, y, h, w) => { p.part(q => { q.rect(R, x - w, y - h, w * 2, h); q.dots('y2', x - 1, y - h + 6, x - 1, y - h + 7, x, y - h + 6, x, y - h + 7); }); p.part(q => { q.poly(['b2', 'b3', 'b4'], [x - w - 2, y - h + 1], [x, y - h - w * 2.4], [x + w + 2, y - h + 1]); q.poly('w', [x - 2, y - h - w * 1.4], [x, y - h - w * 2.4], [x + 2, y - h - w * 1.4]); }); };
+                tower(-6, -8, 26, 4); tower(7, -8, 30, 4); p.part(q => { q.rect(R, -17, -17, 34, 17); for (let x = -17; x < 16; x += 6) q.rect(R, x, -20, 4, 4); for (const [x, y] of [[-11, -10], [9, -12], [-9, -4], [11, -6]]) q.line('s3', x, y, x + 3, y); }); tower(-17, 1, 23, 4.4); tower(17, 1, 23, 4.4);
+                p.part(q => { q.ball(0, -7, 5, 5, f % 2 ? 'y2' : 'y3'); q.rect(f % 2 ? 'y2' : 'y3', -5, -7, 10, 8); q.line('e7', -2, -11, -2, 0).line('e7', 2, -11, 2, 0).line('e7', -4, -5, 4, -5); }); p.line('w', -16, -20, -13, -20).line('w', -4, -20, -1, -20).line('w', 8, -20, 11, -20);
+            }
+        });
+    }
+    static town(biome, f) { return FrameStore.get(`map:town:${biome}:${f}`, () => MapArt.townPx(biome, f).canvas()); }
+
+    static lair(biome, defeated, f) {
+        return MapArt.sprite(`lair:${biome}:${defeated}:${f}`, (p) => {
+            const S = { Desert: ['w', 'd2', 'd4', 'e6'], Mountains: ['s3', 's4', 's5', 'ink'] }[biome] || ['s1', 's2', 's3', 's4'], [a, b, c] = defeated ? ['g1', 'g2', 'g4'] : ['y1', 'r2', 'r3'];
+            p.ball(0, -7, 17, 9, 'r4').ball(0, -7, 14, 7, 'ink');
+            for (let i = 0; i < 9; i++) { const t = i / 9 * Math.PI * 2; p.dot(Math.round(Math.cos(t) * 11), Math.round(-7 + Math.sin(t) * 5), (i + f) % 3 ? c : b); }
+            for (const [x, y, h] of [[-10, -13, 15], [0, -15, 18], [10, -13, 15], [-16, -6, 17], [16, -6, 17]]) p.part(q => q.poly(S, [x - 2.6, y], [x - 2, y - h + 3], [x, y - h], [x + 2.4, y - h + 3], [x + 2.6, y]));
+            p.part(q => q.poly(S, [-6, -2], [-4, -8], [4, -8], [6, -2])); const y = -12 - (defeated ? 0 : [0, 1, 2, 1][f]); p.part(q => q.ball(0, y, 4, 4, [a, b, c])); p.dots('w', -2, y - 2);
+            if (!defeated) p.dots('y2', -6, -18 - f * 3, 7, -14 - f * 2).dots('r2', 4, -22 - f * 2, -9, -20 + f);
+        });
+    }
+    // A low stone floor with a lit rune ring, open in the middle, and an arrow bobbing over it: walk in here.
+    // Once spent, the fire, the light and the arrow are gone and only the cold floor is left
+    static shrine(rarity, used, f) {
+        return MapArt.sprite(`shrine:${rarity}:${used}:${f}`, (p) => {
+            const [a, b, c] = used ? ['s4', 's4', 's5'] : { common: ['w', 'c1', 'c2'], rare: ['w', 'b1', 'b2'], epic: ['w', 'p1', 'p2'], legendary: ['w', 'y1', 'y2'] }[rarity] || ['w', 'b1', 'b2'];
+            const S = used ? ['s3', 's4', 's5'] : ['w', 's1', 's2'], Y = -5, beat = [0, 1, 2, 1][f];
+            p.ball(0, Y + 3, 17, 8, used ? 's5' : 's3').ball(0, Y, 17, 8, S[1]);                                  // the round step and its edge
+            for (let i = 0; i < 12; i++) { const t = (i + 0.5) / 12 * Math.PI * 2; p.line(S[2], Math.cos(t) * 13, Y + Math.sin(t) * 6, Math.cos(t) * 16, Y + Math.sin(t) * 7.6); }
+            p.ball(0, Y, 13, 6, used ? 's4' : c).ball(0, Y, 11.4, 5, used ? 's5' : 's4');
+            if (!used) { p.ball(0, Y, 8, 3.4, beat ? c : 's3').ball(0, Y, 6, 2.4, beat > 1 ? b : c).haze(b, 0, Y, 10, 4.4, f, 4); }
+            else p.line('s4', -6, Y - 2, 1, Y + 1).line('s4', 1, Y + 1, 5, Y - 1);
+            for (const d of [-1, 1]) {                                                                             // fire bowls stand at the back, clear of the way in
+                p.part(q => { q.rect(S, d * 14 - 1.5, Y - 9, 3, 8); q.rect(S, d * 14 - 3, Y - 11, 6, 2); });
+                if (!used) p.part(q => { q.poly([a, b, c], [d * 14 - 2.6, Y - 11], [d * 14 - 1 + (f % 2), Y - 17 - f % 2], [d * 14 + 2.6, Y - 11]); });
+            }
+            if (used) return;
+            const y = Y - 21 + beat;                                                                                // the arrow
+            p.part(q => { q.rect('w', -2, y - 6, 4, 6); q.poly('w', [-6, y - 1], [6, y - 1], [0, y + 6]); q.rect(b, -1, y - 5, 2, 5); q.poly(b, [-3.4, y], [3.4, y], [0, y + 4]); });
+            p.dots(a, [-7, 5, -4, 8][f], [-10, -14, -17, -12][f] + 2, [6, -8, 3, -5][f], [-16, -12, -11, -18][f]);
+        });
+    }
+    static grave(pile) {
+        return MapArt.sprite('grave:' + pile, (p) => {
+            const stone = (x, h) => { p.part(q => { q.ball(x, -h + 5, 5.4, 5.4, ['w', 's1', 's2', 's3']); q.rect(['w', 's1', 's2', 's3'], x - 5.4, -h + 5, 11, h - 5); }); p.rect('y2', x - 0.5, -h + 3, 1, 7).rect('y2', x - 2.5, -h + 5, 5, 1); };
+            p.ball(0, -1, 11, 2.4, ['e4', 'e5', 'e6']); if (pile) { stone(6, 13); stone(-4, 18); } else { stone(-2, 16); p.part(q => q.at(8, -9, 0.2, z => { z.line('s1', 0, -1, 0, 8, 2); z.line('y3', -2, -2, 3, -2); z.line('e6', 0, -5, 0, -3); })); }
+            p.dots('g2', -11, -1, -10, -2, 10, -1);
+        });
+    }
+    // Pictures made ahead of time, a few per frame, so walking into a new region never stutters
+    static prepare() {
+        if (!MapArt.available || MapArt._preparing) return;
+        MapArt._preparing = true;
+        const jobs = [];
+        for (const b of BIOME_ORDER) {
+            for (const s of ['light', 'medium', 'dark']) jobs.push(() => MapArt.texture(b, s));
+            for (let v = 0; v < 3; v++) for (const alt of [true, false]) jobs.push(() => MapArt.obstacle(b, alt, v));
+            for (let f = 0; f < 4; f++) jobs.push(() => { MapArt.town(b, f); MapArt.lair(b, false, f); });
+        }
+        const step = () => { const t = performance.now(); while (jobs.length && performance.now() - t < 4) jobs.shift()(); if (jobs.length) setTimeout(step, 16); };
+        setTimeout(step, 50);
+    }
+}
+
 class GameMap {
     constructor() {
         this.width = MAP_WIDTH;
@@ -1007,6 +1222,7 @@ class GameMap {
         }
 
         // 4. Restore corpses
+        this._tileCache = null; // repaint: shrines may have moved
         this.corpsesByCoord = {};
         this._lastRenderRevealX = null;
         this._lastRenderRevealY = null;
@@ -1248,1230 +1464,161 @@ class GameMap {
     // VIEWPORT & TILE RENDERING
     // =========================================================================
     render(ctx, player, animTick = 0) {
-        if (!ctx || !player) return;
+        if (!ctx || !player || !MapArt.available) return;
         if (this._lastRenderRevealX !== player.x || this._lastRenderRevealY !== player.y) {
             this._lastRenderRevealX = player.x;
             this._lastRenderRevealY = player.y;
             this.revealShrinesInViewport(player.x, player.y);
         }
-        let hasCorpses = false;
-        if (this.corpsesByCoord) {
-            for (const k in this.corpsesByCoord) {
-                const list = this.corpsesByCoord[k];
-                if (list && list.length > 0) {
-                    hasCorpses = true;
-                    break;
-                }
+        this._hasAnyCorpses = !!this.corpsesByCoord && Object.values(this.corpsesByCoord).some(l => l && l.length > 0);
+        // The view is drawn small (24 pixels per tile), then enlarged in one step so every pixel is the same size
+        const N = MAP_PX, VIEW = VIEWPORT_TILES * N;
+        if (!this._small) { const c = document.createElement('canvas'); c.width = c.height = VIEW; this._small = c; this._smallCtx = c.getContext('2d'); this._smallCtx.imageSmoothingEnabled = false; }
+        const g = this._smallCtx, half = Math.floor(VIEWPORT_TILES / 2);
+        const { vx, vy } = (typeof player.getVisualPosition === 'function') ? player.getVisualPosition() : { vx: player.x, vy: player.y };
+        const camX = Math.round(vx * N), camY = Math.round(vy * N), baseX = Math.floor(vx), baseY = Math.floor(vy);
+        const phase = Math.floor(animTick / 14) % 4, f = Math.floor(animTick / 10) % 4;
+        const eachTile = (fromRow, toRow, draw) => {
+            for (let dy = fromRow; dy <= toRow; dy++) for (let dx = -half - 2; dx <= half + 2; dx++) {
+                const wx = baseX + dx, wy = baseY + dy;
+                draw(this.getTile(wx, wy), wx * N - camX + half * N, wy * N - camY + half * N, wx, wy);
             }
+        };
+        // Flat ground first, then standing objects row by row; rows in front of the hero are drawn after the hero
+        const heroRow = Math.round(vy) - baseY, isFlying = !!(player.canFly && player.isFlying);
+        const drawObject = (tile, sx, sy, wx, wy) => { if (tile) this.drawTileObject(g, tile, sx, sy, wx, wy, f); };
+        g.fillStyle = PAL.ink;
+        g.fillRect(0, 0, VIEW, VIEW);
+        eachTile(-half - 1, half + 1, (tile, sx, sy, wx, wy) => { if (tile && tile.type !== TILE_TYPES.BORDER) this.drawTileBase(g, tile, sx, sy, wx, wy, phase); });
+        eachTile(-half - 1, isFlying ? half + 2 : heroRow, drawObject);
+        const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        const puffs = player.stepPuffs || [];
+        for (let i = puffs.length - 1; i >= 0; i--) {
+            const q = puffs[i], t = (now - q.startTime) / q.duration;
+            if (t >= 1) { puffs.splice(i, 1); continue; }
+            this.drawStepPuff(g, Math.round(q.wx * N) - camX + half * N, Math.round(q.wy * N) - camY + half * N, t, q.dx, q.dy);
         }
-        this._hasAnyCorpses = hasCorpses;
-        ctx.clearRect(0, 0, VIEWPORT_TILES * TILE_SIZE, VIEWPORT_TILES * TILE_SIZE);
-
-        const half = Math.floor(VIEWPORT_TILES / 2); // 4
-        const { vx, vy, progress: moveProgress } = (typeof player.getVisualPosition === 'function')
-            ? player.getVisualPosition()
-            : { vx: player.x, vy: player.y, progress: 1 };
-
-        const camX = vx;
-        const camY = vy;
-        const baseTileX = Math.floor(camX);
-        const baseTileY = Math.floor(camY);
-
-        for (let dy = -half - 1; dy <= half + 1; dy++) {
-            for (let dx = -half - 1; dx <= half + 1; dx++) {
-                const wx = baseTileX + dx;
-                const wy = baseTileY + dy;
-
-                const screenX = Math.round((wx - camX + half) * TILE_SIZE);
-                const screenY = Math.round((wy - camY + half) * TILE_SIZE);
-
-                const tile = this.getTile(wx, wy);
-                if (!tile) {
-                    this.drawBorderTile(ctx, screenX, screenY);
-                } else {
-                    this.drawTile(ctx, tile, screenX, screenY, wx, wy, animTick);
-                }
-            }
-        }
-
-        // Draw Player Step Dust Puffs
-        if (player && player.stepPuffs && player.stepPuffs.length > 0) {
-            const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-            for (let i = player.stepPuffs.length - 1; i >= 0; i--) {
-                const puff = player.stepPuffs[i];
-                const elapsed = now - puff.startTime;
-                if (elapsed >= puff.duration) {
-                    player.stepPuffs.splice(i, 1);
-                    continue;
-                }
-                const p = elapsed / puff.duration;
-                const puffScreenX = Math.round((puff.wx - camX + half) * TILE_SIZE);
-                const puffScreenY = Math.round((puff.wy - camY + half) * TILE_SIZE);
-                this.drawStepPuff(ctx, puffScreenX, puffScreenY, p, puff.dx, puff.dy);
-            }
-        }
-
-        // Draw Player at center (tile 4, 4)
-        const playerScreenX = half * TILE_SIZE;
-        const playerScreenY = half * TILE_SIZE;
-        this.drawPlayer(ctx, player, playerScreenX, playerScreenY, animTick, moveProgress);
+        this.drawPlayer(g, player, half * N, half * N, animTick, now);
+        if (!isFlying) eachTile(heroRow + 1, half + 2, drawObject);
+        blitPixels(ctx, this._small, 0, 0, VIEWPORT_TILES * TILE_SIZE, VIEWPORT_TILES * TILE_SIZE);
     }
 
-    drawStepPuff(ctx, x, y, progress, dx, dy) {
-        if (!ctx) return;
-        if (ctx.save) ctx.save();
-        const alpha = Math.max(0, 0.45 * (1 - progress));
-        ctx.fillStyle = `rgba(235, 230, 220, ${alpha})`;
-        const cx = x + 36 - (dx * progress * 10);
-        const cy = y + 54 - (dy * progress * 8);
-        const r = 3 + progress * 5;
-
-        ctx.beginPath();
-        ctx.arc(cx - 5, cy, r * 0.7, 0, Math.PI * 2);
-        ctx.arc(cx + 5, cy, r * 0.7, 0, Math.PI * 2);
-        ctx.arc(cx, cy - 2, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (ctx.restore) ctx.restore();
+    drawStepPuff(g, x, y, t, dx, dy) {
+        const s = t < 0.35 ? 3 : t < 0.7 ? 2 : 1, d = Math.round(t * 5);
+        g.fillStyle = PAL.w;
+        g.fillRect(x + 7 - dx * d - Math.round(t * 2), y + 21 - dy * d - d, s, s);
+        g.fillRect(x + 15 - dx * d + Math.round(t * 2), y + 21 - dy * d - Math.round(d / 2), s, s);
     }
 
-    drawTile(ctx, tile, x, y, wx, wy, animTick) {
-        switch (tile.type) {
-            case TILE_TYPES.GROUND:
-                this.drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick);
-                break;
-            case TILE_TYPES.ROAD:
-                this.drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick);
-                this.drawRoadOverlay(ctx, tile, x, y, wx, wy);
-                break;
-            case TILE_TYPES.BRIDGE:
-                this.drawWaterTile(ctx, tile, x, y, wx, wy, animTick);
-                this.drawBridgeOverlay(ctx, tile, x, y);
-                break;
-            case TILE_TYPES.WATER:
-                this.drawWaterTile(ctx, tile, x, y, wx, wy, animTick);
-                break;
-            case TILE_TYPES.TOWN:
-                this.drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick);
-                this.drawRoadOverlay(ctx, tile, x, y, wx, wy);
-                this.drawTownTile(ctx, tile, x, y, animTick);
-                break;
-            case TILE_TYPES.BOSS_LAIR:
-                this.drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick);
-                this.drawBossLairTile(ctx, tile, x, y, animTick);
-                break;
-            case TILE_TYPES.SHRINE:
-                this.drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick);
-                this.drawShrineTile(ctx, tile, x, y, animTick);
-                break;
-            case TILE_TYPES.OBSTACLE:
-                this.drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick);
-                this.drawBiomeObstacle(ctx, tile, x, y, wx, wy);
-                break;
-            case TILE_TYPES.BORDER:
-            default:
-                this.drawBorderTile(ctx, x, y);
-                break;
-        }
+    // Danger shade used to paint a tile (matches getTileShadeTier's rules for ground)
+    groundShade(tile) {
+        return tile.shadeTier === SHADE_TIERS.LIGHT || tile.shadeTier === SHADE_TIERS.MEDIUM || tile.shadeTier === SHADE_TIERS.DARK
+            ? tile.shadeTier
+            : (tile.subTerrain === 'rugged' ? SHADE_TIERS.DARK : (tile.subTerrain === 'lush' ? SHADE_TIERS.MEDIUM : SHADE_TIERS.LIGHT));
+    }
 
-        // Draw Corpse / Pile of Bodies overlay if any fallen characters lie at (wx, wy)
-        if (this._hasAnyCorpses) {
-            const corpses = this.getCorpsesAt(wx, wy);
-            if (corpses && corpses.length > 0) {
-                this.drawCorpseOverlay(ctx, x, y, corpses, animTick);
-            }
+    // Finished tiles are kept for reuse; the oldest are dropped once the cache is full
+    cachedTile(key, make) {
+        if (!this._tileCache) this._tileCache = new Map();
+        const cache = this._tileCache;
+        let hit = cache.get(key);
+        if (hit === undefined) {
+            hit = make();
+            if (cache.size >= 1400) cache.delete(cache.keys().next().value);
+            cache.set(key, hit);
         }
+        return hit;
+    }
 
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.06)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+    drawTileBase(g, tile, x, y, wx, wy, phase) {
+        // Only tiles that touch water need the four water frames
+        let wet = tile._nearWater;
+        if (wet === undefined) {
+            wet = false;
+            for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const t = this.getTile(wx + a, wy + b); if (t && (t.type === TILE_TYPES.WATER || t.type === TILE_TYPES.BRIDGE)) wet = true; }
+            Object.defineProperty(tile, '_nearWater', { value: wet, enumerable: false, configurable: true });
+        }
+        const p = wet ? phase : 0;
+        // Tile type and shade are part of the key because defeating bosses or loading a save can change them
+        g.drawImage(this.cachedTile(`${wx},${wy},${tile.type},${this.groundShade(tile)},${p}`, () => MapArt.groundTile(this, wx, wy, p)), x, y);
+    }
+
+    drawTileObject(g, tile, x, y, wx, wy, f) {
+        const b = tile.biome || BIOMES.PLAINS, put = (img) => g.drawImage(img, x + 12 - MapArt.OX, y + 22 - MapArt.OY);
+        if (tile.type === TILE_TYPES.OBSTACLE) put(MapArt.obstacle(b, (wx + wy) % 2 === 0, Math.floor(MapArt.hash(wx, wy, 4) * 3)));
+        else if (tile.type === TILE_TYPES.TOWN) put(MapArt.town(b, f));
+        else if (tile.type === TILE_TYPES.BOSS_LAIR) put(MapArt.lair(b, this.isBossDefeated(b), f));
+        else if (tile.type === TILE_TYPES.SHRINE) { const s = tile.shrineData || {}; put(MapArt.shrine(s.rarity || 'common', !!s.used, s.used ? 0 : f)); }
+        if (this._hasAnyCorpses) { const c = this.getCorpsesAt(wx, wy); if (c && c.length > 0) put(MapArt.grave(c.length > 1)); }
+    }
+
+    // Which way the hero faces, and whether they are mid-stride, read from their movement
+    drawPlayer(g, player, x, y, animTick, now) {
+        const flying = !!(player.canFly && player.isFlying), F = this._facing || (this._facing = { view: 'down', flip: false, moved: -999, fx: 0, fy: 0 });
+        let dx = 0, dy = 0;
+        if (flying) { dx = player.flyX - F.fx; dy = player.flyY - F.fy; F.fx = player.flyX; F.fy = player.flyY; if (Math.abs(dx) + Math.abs(dy) > 5) dx = dy = 0; }
+        else if (player.moveAnimStart) { dx = player.x - player.moveFromX; dy = player.y - player.moveFromY; }
+        else if (player.bumpAnimStart) { dx = player.bumpDirX; dy = player.bumpDirY; }
+        if (Math.abs(dx) + Math.abs(dy) > 0.001) {
+            F.moved = now;
+            if (Math.abs(dx) >= Math.abs(dy)) { F.view = 'side'; F.flip = dx < 0; } else { F.view = dy < 0 ? 'up' : 'down'; F.flip = false; }
+        }
+        const walking = now - F.moved < 130, anim = flying ? 'fly' : walking ? 'walk' : 'idle';
+        const f = flying ? Math.floor(now / 90) % 4 : walking ? Math.floor(now / 85) % 4 : Math.floor(now / 260) % 8;
+        const X = x + 12, Y = y + 21, lift = flying ? 11 + Math.round(Math.sin(now / 260) * 2) : 0, w = flying ? 6 : 8;
+        g.fillStyle = PAL.ink;
+        for (let j = -2; j <= 2; j++) for (let i = -w; i < w; i++) if ((i + j + 64) % 2 === 0 && (i / w) ** 2 + (j / 2.6) ** 2 < 1) g.fillRect(X + i, Y + j, 1, 1);
+        const img = HeroSprite.frame(player, F.view, anim, f);
+        FightStage.put(g, img, F.flip ? X - (HeroSprite.W - HeroSprite.OX) : X - HeroSprite.OX, Y - HeroSprite.OY - lift, F.flip);
     }
 
     // =========================================================================
-    // 1. BIOME GROUND TILES (WITH 3 SHADE TEXTURES: LIGHT -> MEDIUM -> DARK)
-    // =========================================================================
-    drawBiomeGroundTile(ctx, tile, x, y, wx, wy, animTick) {
-        const b = tile.biome || BIOMES.PLAINS;
-        const sub = tile.subTerrain || 'standard';
-        const shade = tile.shadeTier || (sub === 'rugged' ? SHADE_TIERS.DARK : (sub === 'lush' ? SHADE_TIERS.MEDIUM : SHADE_TIERS.LIGHT));
-        const v = tile.variant || 0;
-
-        if (b === BIOMES.PLAINS) {
-            // Lightest (#4caf50) -> Slightly Darker (#43a047) -> Darkest (#558b2f)
-            ctx.fillStyle = shade === SHADE_TIERS.MEDIUM ? '#43a047' : (shade === SHADE_TIERS.DARK ? '#558b2f' : '#4caf50');
-            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-            // Soft clover/meadow patch on medium shade
-            if (shade === SHADE_TIERS.MEDIUM) {
-                ctx.fillStyle = 'rgba(129, 199, 132, 0.28)';
-                ctx.beginPath();
-                safeEllipse(ctx, x + 32, y + 32, 22, 16, 0, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            // Grass blades
-            ctx.fillStyle = '#2e7d32';
-            ctx.fillRect(x + 10, y + 14, 3, 8);
-            ctx.fillRect(x + 13, y + 12, 3, 10);
-            ctx.fillRect(x + 44, y + 38, 3, 8);
-            ctx.fillRect(x + 47, y + 36, 3, 10);
-
-            if (v === 1) {
-                // Golden dandelion
-                ctx.fillStyle = '#fdd835';
-                ctx.beginPath();
-                ctx.arc(x + 24, y + 44, 3.5, 0, Math.PI * 2);
-                ctx.fill();
-            } else if (v === 2) {
-                // Red poppy
-                ctx.fillStyle = '#e53935';
-                ctx.beginPath();
-                ctx.arc(x + 38, y + 20, 3.5, 0, Math.PI * 2);
-                ctx.fill();
-            } else if (v === 3 && shade === SHADE_TIERS.MEDIUM) {
-                // Sky bluebell
-                ctx.fillStyle = '#29b6f6';
-                ctx.beginPath();
-                ctx.arc(x + 28, y + 26, 3, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        } else if (b === BIOMES.FOREST) {
-            // Lightest (#2e7d32) -> Slightly Darker (#33691e) -> Darkest (#1b5e20)
-            ctx.fillStyle = shade === SHADE_TIERS.MEDIUM ? '#33691e' : (shade === SHADE_TIERS.DARK ? '#1b5e20' : '#2e7d32');
-            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-            // Dappled canopy shadow
-            ctx.fillStyle = 'rgba(10, 35, 15, 0.22)';
-            ctx.beginPath();
-            safeEllipse(ctx, x + 28, y + 34, 20, 14, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Ferns & fallen leaves
-            ctx.fillStyle = '#4caf50';
-            ctx.fillRect(x + 14, y + 18, 5, 3);
-            ctx.fillRect(x + 16, y + 15, 3, 6);
-            if (v === 1) {
-                // Small red cap mushroom
-                ctx.fillStyle = '#d7ccc8';
-                ctx.fillRect(x + 45, y + 44, 3, 5);
-                ctx.fillStyle = '#ef5350';
-                ctx.beginPath();
-                ctx.arc(x + 46.5, y + 44, 4.5, Math.PI, 0);
-                ctx.fill();
-            } else if (v === 2) {
-                // Autumn leaf speck
-                ctx.fillStyle = '#ff8f00';
-                ctx.fillRect(x + 22, y + 46, 4, 3);
-            }
-        } else if (b === BIOMES.DESERT) {
-            // Lightest (#f0c274) -> Slightly Darker (#dfa650) -> Darkest (#c28232)
-            ctx.fillStyle = shade === SHADE_TIERS.MEDIUM ? '#dfa650' : (shade === SHADE_TIERS.DARK ? '#c28232' : '#f0c274');
-            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-            // Wind-blown sand ripple arcs
-            ctx.strokeStyle = 'rgba(180, 115, 35, 0.38)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(x + 8, y + 22);
-            ctx.quadraticCurveTo(x + 32, y + 16, x + 54, y + 24);
-            ctx.moveTo(x + 12, y + 46);
-            ctx.quadraticCurveTo(x + 34, y + 40, x + 52, y + 48);
-            ctx.stroke();
-
-            if (v === 1) {
-                // Desert scrub tuft
-                ctx.fillStyle = '#8d6e63';
-                ctx.fillRect(x + 42, y + 28, 6, 4);
-            } else if (v === 2) {
-                // Sun-bleached pebbles
-                ctx.fillStyle = '#fff8e1';
-                ctx.fillRect(x + 18, y + 34, 4, 3);
-                ctx.fillRect(x + 24, y + 36, 3, 2);
-            }
-        } else if (b === BIOMES.HILLS) {
-            // Lightest (#748c56) -> Slightly Darker (#5e7248) -> Darkest (#475442)
-            ctx.fillStyle = shade === SHADE_TIERS.MEDIUM ? '#5e7248' : (shade === SHADE_TIERS.DARK ? '#475442' : '#748c56');
-            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-            // Stepped highland contour line
-            ctx.strokeStyle = 'rgba(38, 50, 56, 0.35)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(x + 6, y + 38);
-            ctx.lineTo(x + 26, y + 32);
-            ctx.lineTo(x + 56, y + 36);
-            ctx.stroke();
-
-            if (v === 1) {
-                // Purple highland heather
-                ctx.fillStyle = '#ab47bc';
-                ctx.beginPath();
-                ctx.arc(x + 20, y + 20, 3.5, 0, Math.PI * 2);
-                ctx.arc(x + 25, y + 22, 3, 0, Math.PI * 2);
-                ctx.fill();
-            } else if (v === 2) {
-                // Exposed slate stones
-                ctx.fillStyle = '#78909c';
-                ctx.fillRect(x + 40, y + 44, 7, 5);
-            }
-        } else if (b === BIOMES.MOUNTAINS) {
-            // Lightest (#64748b) -> Slightly Darker (#475569) -> Darkest (#334155)
-            ctx.fillStyle = shade === SHADE_TIERS.MEDIUM ? '#475569' : (shade === SHADE_TIERS.DARK ? '#334155' : '#64748b');
-            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-            // Cracked granite texture
-            ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(x + 14, y + 16);
-            ctx.lineTo(x + 28, y + 28);
-            ctx.lineTo(x + 22, y + 44);
-            ctx.stroke();
-
-            // Snow drift patches at high elevation
-            if (shade === SHADE_TIERS.LIGHT || v === 1) {
-                ctx.fillStyle = 'rgba(241, 245, 249, 0.65)';
-                ctx.beginPath();
-                safeEllipse(ctx, x + 42, y + 22, 12, 7, -0.2, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-    }
-
-    // =========================================================================
-    // 2. WATER & STRAIGHT CONTINUOUS BRIDGES
-    // =========================================================================
-    drawWaterTile(ctx, tile, x, y, wx, wy, animTick) {
-        // Deep river water
-        ctx.fillStyle = '#0284c7';
-        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-        // Animated water currents
-        const shift = Math.sin((animTick * 0.08) + (wx * 0.7) + (wy * 0.7)) * 4;
-        ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x + 12 + shift, y + 20);
-        ctx.lineTo(x + 30 + shift, y + 20);
-        ctx.moveTo(x + 28 - shift, y + 44);
-        ctx.lineTo(x + 48 - shift, y + 44);
-        ctx.stroke();
-
-        // Shoreline bank edges where adjacent to non-water/non-bridge
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
-        const nTile = this.getTile(wx, wy - 1);
-        const sTile = this.getTile(wx, wy + 1);
-        const wTile = this.getTile(wx - 1, wy);
-        const eTile = this.getTile(wx + 1, wy);
-        if (nTile && nTile.type !== TILE_TYPES.WATER && nTile.type !== TILE_TYPES.BRIDGE) ctx.fillRect(x, y, TILE_SIZE, 5);
-        if (sTile && sTile.type !== TILE_TYPES.WATER && sTile.type !== TILE_TYPES.BRIDGE) ctx.fillRect(x, y + TILE_SIZE - 5, TILE_SIZE, 5);
-        if (wTile && wTile.type !== TILE_TYPES.WATER && wTile.type !== TILE_TYPES.BRIDGE) ctx.fillRect(x, y, 5, TILE_SIZE);
-        if (eTile && eTile.type !== TILE_TYPES.WATER && eTile.type !== TILE_TYPES.BRIDGE) ctx.fillRect(x + TILE_SIZE - 5, y, 5, TILE_SIZE);
-    }
-
-    drawBridgeOverlay(ctx, tile, x, y) {
-        if (ctx.save) ctx.save();
-        const isVert = tile.bridgeDir !== 'horizontal';
-
-        if (isVert) {
-            // Continuous North-South Timber & Stone Bridge
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-            ctx.fillRect(x + 10, y, 44, TILE_SIZE);
-
-            // Bridge deck
-            ctx.fillStyle = '#8d6e63';
-            ctx.fillRect(x + 12, y, 40, TILE_SIZE);
-
-            // Horizontal wooden planks across the vertical deck
-            ctx.fillStyle = '#5d4037';
-            for (let py = y + 4; py < y + TILE_SIZE; py += 10) {
-                ctx.fillRect(x + 12, py, 40, 3);
-            }
-
-            // Left & right continuous stone/timber railings
-            ctx.fillStyle = '#4e342e';
-            ctx.fillRect(x + 10, y, 5, TILE_SIZE);
-            ctx.fillRect(x + 49, y, 5, TILE_SIZE);
-            ctx.fillStyle = '#d7ccc8';
-            ctx.fillRect(x + 9, y + 14, 7, 6);
-            ctx.fillRect(x + 48, y + 14, 7, 6);
-            ctx.fillRect(x + 9, y + 44, 7, 6);
-            ctx.fillRect(x + 48, y + 44, 7, 6);
-        } else {
-            // Continuous East-West Stone Arch Bridge
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-            ctx.fillRect(x, y + 10, TILE_SIZE, 44);
-
-            // Bridge deck
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(x, y + 12, TILE_SIZE, 40);
-
-            // Vertical stone joints across the horizontal deck
-            ctx.fillStyle = '#475569';
-            for (let px = x + 4; px < x + TILE_SIZE; px += 10) {
-                ctx.fillRect(px, y + 12, 3, 40);
-            }
-
-            // Top & bottom continuous stone parapets
-            ctx.fillStyle = '#334155';
-            ctx.fillRect(x, y + 10, TILE_SIZE, 5);
-            ctx.fillRect(x, y + 49, TILE_SIZE, 5);
-            ctx.fillStyle = '#cbd5e1';
-            ctx.fillRect(x + 14, y + 9, 6, 7);
-            ctx.fillRect(x + 14, y + 48, 6, 7);
-            ctx.fillRect(x + 44, y + 9, 6, 7);
-            ctx.fillRect(x + 44, y + 48, 6, 7);
-        }
-        if (ctx.restore) ctx.restore();
-    }
-
-    // =========================================================================
-    // 3. AUTO-CONNECTING 4-WAY ROADS
-    // =========================================================================
-    drawRoadOverlay(ctx, tile, x, y, wx, wy) {
-        const mask = this.getRoadConnectionsMask(wx, wy);
-        const b = tile.biome || BIOMES.PLAINS;
-
-        // Biome-tinted road palette
-        let borderColor = '#785a3c';
-        let fillColor = '#c2a278';
-        let pebbleColor = '#9c7e54';
-
-        if (b === BIOMES.FOREST) {
-            borderColor = '#5d4037';
-            fillColor = '#a1887f';
-            pebbleColor = '#795548';
-        } else if (b === BIOMES.DESERT) {
-            borderColor = '#b45309';
-            fillColor = '#fcd34d';
-            pebbleColor = '#d97706';
-        } else if (b === BIOMES.HILLS) {
-            borderColor = '#475569';
-            fillColor = '#94a3b8';
-            pebbleColor = '#64748b';
-        } else if (b === BIOMES.MOUNTAINS) {
-            borderColor = '#1e293b';
-            fillColor = '#cbd5e1';
-            pebbleColor = '#64748b';
-        }
-
-        const c = 32;
-        const halfW = 14;   // Road width = 28px
-        const curbW = 17;   // Outer curb width = 34px
-
-        // Pass A: Outer Curb
-        ctx.fillStyle = borderColor;
-        ctx.beginPath();
-        ctx.arc(x + c, y + c, curbW, 0, Math.PI * 2);
-        ctx.fill();
-        if (mask & 1) ctx.fillRect(x + c - curbW, y, curbW * 2, c);             // North
-        if (mask & 2) ctx.fillRect(x + c, y + c - curbW, TILE_SIZE - c, curbW * 2); // East
-        if (mask & 4) ctx.fillRect(x + c - curbW, y + c, curbW * 2, TILE_SIZE - c); // South
-        if (mask & 8) ctx.fillRect(x, y + c - curbW, c, curbW * 2);             // West
-
-        // Pass B: Inner Road Surface
-        ctx.fillStyle = fillColor;
-        ctx.beginPath();
-        ctx.arc(x + c, y + c, halfW, 0, Math.PI * 2);
-        ctx.fill();
-        if (mask & 1) ctx.fillRect(x + c - halfW, y, halfW * 2, c);
-        if (mask & 2) ctx.fillRect(x + c, y + c - halfW, TILE_SIZE - c, halfW * 2);
-        if (mask & 4) ctx.fillRect(x + c - halfW, y + c, halfW * 2, TILE_SIZE - c);
-        if (mask & 8) ctx.fillRect(x, y + c - halfW, c, halfW * 2);
-
-        // Pass C: Cobblestone / Paver accents
-        ctx.fillStyle = pebbleColor;
-        ctx.fillRect(x + 27, y + 26, 5, 4);
-        ctx.fillRect(x + 34, y + 33, 6, 4);
-        if (mask & 1) ctx.fillRect(x + 29, y + 10, 5, 4);
-        if (mask & 4) ctx.fillRect(x + 31, y + 48, 5, 4);
-        if (mask & 2) ctx.fillRect(x + 48, y + 29, 4, 5);
-        if (mask & 8) ctx.fillRect(x + 10, y + 31, 4, 5);
-    }
-
-    // =========================================================================
-    // 4. BIOME OBSTACLES
-    // =========================================================================
-    drawBiomeObstacle(ctx, tile, x, y, wx, wy) {
-        const b = tile.biome || BIOMES.PLAINS;
-        if (ctx.save) ctx.save();
-
-        // Ground shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-        ctx.beginPath();
-        safeEllipse(ctx, x + 32, y + 52, 20, 7, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (b === BIOMES.PLAINS) {
-            if ((wx + wy) % 2 === 0) {
-                // Lush Meadow Berry Bush / Hedgerow Thicket
-                ctx.fillStyle = '#1b5e20';
-                ctx.beginPath();
-                ctx.arc(x + 22, y + 36, 13, 0, Math.PI * 2);
-                ctx.arc(x + 42, y + 37, 12, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = '#2e7d32';
-                ctx.beginPath();
-                ctx.arc(x + 32, y + 29, 15, 0, Math.PI * 2);
-                ctx.arc(x + 24, y + 34, 11, 0, Math.PI * 2);
-                ctx.arc(x + 40, y + 34, 11, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = '#43a047';
-                ctx.beginPath();
-                ctx.arc(x + 30, y + 25, 10, 0, Math.PI * 2);
-                ctx.arc(x + 38, y + 30, 8, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Wild berries / blossoms on the bush
-                ctx.fillStyle = '#ef5350';
-                ctx.beginPath();
-                ctx.arc(x + 24, y + 28, 2.2, 0, Math.PI * 2);
-                ctx.arc(x + 37, y + 24, 2.2, 0, Math.PI * 2);
-                ctx.arc(x + 41, y + 35, 2.2, 0, Math.PI * 2);
-                ctx.arc(x + 28, y + 37, 2.2, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                // Natural Wide Mossy Field Boulder Cluster (irregular multi-rock cluster, no cross)
-                ctx.fillStyle = '#607d8b';
-                ctx.beginPath();
-                safeEllipse(ctx, x + 28, y + 38, 16, 12, 0, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = '#78909c';
-                ctx.beginPath();
-                safeEllipse(ctx, x + 26, y + 35, 12, 8, 0, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = '#455a64';
-                ctx.beginPath();
-                safeEllipse(ctx, x + 41, y + 42, 10, 8, 0, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Green moss cap on top of the fieldstones
-                ctx.fillStyle = '#43a047';
-                ctx.beginPath();
-                safeEllipse(ctx, x + 27, y + 30, 10, 4, 0, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        } else if (b === BIOMES.FOREST) {
-            // Lush Layered Pine / Ancient Oak Tree
-            ctx.fillStyle = '#4e342e';
-            ctx.fillRect(x + 27, y + 38, 10, 16);
-            // 3-tier pine canopy
-            const greens = ['#1b5e20', '#2e7d32', '#43a047'];
-            [0, 1, 2].forEach((tier) => {
-                ctx.fillStyle = greens[tier];
-                const topY = y + 6 + tier * 8;
-                const bottomY = y + 28 + tier * 8;
-                const halfSpread = 22 - tier * 3;
-                ctx.beginPath();
-                ctx.moveTo(x + 32, topY);
-                ctx.lineTo(x + 32 + halfSpread, bottomY);
-                ctx.lineTo(x + 32 - halfSpread, bottomY);
-                ctx.closePath();
-                ctx.fill();
-            });
-        } else if (b === BIOMES.DESERT) {
-            if ((wx + wy) % 2 === 0) {
-                // Tall Saguaro Cactus
-                ctx.fillStyle = '#2e7d32';
-                safeRoundRect(ctx, x + 27, y + 14, 10, 40, 5);
-                ctx.fill();
-                // Left & right cactus arms
-                safeRoundRect(ctx, x + 16, y + 24, 12, 7, 3);
-                ctx.fill();
-                safeRoundRect(ctx, x + 16, y + 16, 7, 14, 3);
-                ctx.fill();
-                safeRoundRect(ctx, x + 36, y + 28, 12, 7, 3);
-                ctx.fill();
-                safeRoundRect(ctx, x + 41, y + 20, 7, 14, 3);
-                ctx.fill();
-            } else {
-                // Red Sandstone Mesa Spire
-                ctx.fillStyle = '#b45309';
-                ctx.beginPath();
-                ctx.moveTo(x + 12, y + 52);
-                ctx.lineTo(x + 20, y + 14);
-                ctx.lineTo(x + 44, y + 14);
-                ctx.lineTo(x + 52, y + 52);
-                ctx.closePath();
-                ctx.fill();
-                ctx.fillStyle = '#d97706';
-                ctx.fillRect(x + 20, y + 14, 24, 6);
-            }
-        } else if (b === BIOMES.HILLS) {
-            // Craggy Highland Boulder Cluster
-            ctx.fillStyle = '#475569';
-            ctx.beginPath();
-            ctx.arc(x + 28, y + 34, 16, 0, Math.PI * 2);
-            ctx.arc(x + 40, y + 38, 12, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#94a3b8';
-            ctx.beginPath();
-            ctx.arc(x + 24, y + 29, 8, 0, Math.PI * 2);
-            ctx.fill();
-        } else if (b === BIOMES.MOUNTAINS) {
-            // Jagged Snow-Capped Alpine Peak
-            ctx.fillStyle = '#1e293b';
-            ctx.beginPath();
-            ctx.moveTo(x + 6, y + 54);
-            ctx.lineTo(x + 32, y + 6);
-            ctx.lineTo(x + 58, y + 54);
-            ctx.closePath();
-            ctx.fill();
-
-            // Snow cap
-            ctx.fillStyle = '#f8fafc';
-            ctx.beginPath();
-            ctx.moveTo(x + 32, y + 6);
-            ctx.lineTo(x + 43, y + 26);
-            ctx.lineTo(x + 35, y + 23);
-            ctx.lineTo(x + 32, y + 28);
-            ctx.lineTo(x + 27, y + 22);
-            ctx.lineTo(x + 21, y + 26);
-            ctx.closePath();
-            ctx.fill();
-        }
-
-        if (ctx.restore) ctx.restore();
-    }
-
-    // =========================================================================
-    // 5. UNIQUE 1-TILE BIOME TOWNS (STYLIZED MINIMAP ICON WITH ANIMATED LIFE)
-    // =========================================================================
-    drawTownTile(ctx, tile, x, y, animTick = 0) {
-        if (ctx.save) ctx.save();
-        const b = tile.biome || BIOMES.PLAINS;
-        const pulse = Math.sin(animTick * 0.12) * 2;
-
-        // Town square stone plinth ring
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-        ctx.beginPath();
-        ctx.arc(x + 32, y + 34, 26, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(x + 32, y + 34, 25, 0, Math.PI * 2);
-        ctx.stroke();
-
-        if (b === BIOMES.PLAINS) {
-            // Oakhaven: Timber cottage + spinning windmill + chimney smoke
-            ctx.fillStyle = '#f5f5dc';
-            ctx.fillRect(x + 16, y + 26, 22, 18);
-            // Red peaked roof
-            ctx.fillStyle = '#dc2626';
-            ctx.beginPath();
-            ctx.moveTo(x + 12, y + 26);
-            ctx.lineTo(x + 27, y + 12);
-            ctx.lineTo(x + 42, y + 26);
-            ctx.closePath();
-            ctx.fill();
-            // Warm glowing window
-            ctx.fillStyle = '#fef08a';
-            ctx.fillRect(x + 20, y + 31, 6, 6);
-            // Windmill tower on right
-            ctx.fillStyle = '#78350f';
-            ctx.fillRect(x + 40, y + 20, 8, 22);
-            // Rotating windmill blades
-            ctx.strokeStyle = '#fef3c7';
-            ctx.lineWidth = 2;
-            const angle = animTick * 0.06;
-            for (let i = 0; i < 4; i++) {
-                const a = angle + i * (Math.PI / 2);
-                ctx.beginPath();
-                ctx.moveTo(x + 44, y + 22);
-                ctx.lineTo(x + 44 + Math.cos(a) * 11, y + 22 + Math.sin(a) * 11);
-                ctx.stroke();
-            }
-        } else if (b === BIOMES.FOREST) {
-            // Sylvan Hollow: Great Tree Sanctuary with glowing lanterns & fireflies
-            ctx.fillStyle = '#5d4037';
-            ctx.fillRect(x + 24, y + 22, 16, 24);
-            // Lush canopy crown
-            ctx.fillStyle = '#15803d';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 20, 18, 0, Math.PI * 2);
-            ctx.fill();
-            // Golden arched tree-door & hanging lanterns
-            ctx.fillStyle = '#fef08a';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 40, 5, Math.PI, 0);
-            ctx.fill();
-            // Floating fireflies
-            const fx = x + 18 + Math.sin(animTick * 0.1) * 6;
-            const fy = y + 18 + Math.cos(animTick * 0.12) * 4;
-            ctx.fillStyle = '#bef264';
-            ctx.beginPath();
-            ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
-            ctx.arc(x + 46, y + 24 - pulse, 2.5, 0, Math.PI * 2);
-            ctx.fill();
-        } else if (b === BIOMES.DESERT) {
-            // Sunspire Oasis: Sandstone bazaar + gleaming gold dome + palm
-            ctx.fillStyle = '#fde68a';
-            ctx.fillRect(x + 16, y + 26, 28, 18);
-            // Golden onion dome
-            ctx.fillStyle = '#f59e0b';
-            ctx.beginPath();
-            ctx.arc(x + 30, y + 26, 12, Math.PI, 0);
-            ctx.fill();
-            // Spire tip
-            ctx.strokeStyle = '#fef08a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(x + 30, y + 14);
-            ctx.lineTo(x + 30, y + 8);
-            ctx.stroke();
-            // Oasis pool & palm on right
-            ctx.fillStyle = '#38bdf8';
-            ctx.beginPath();
-            safeEllipse(ctx, x + 44, y + 44, 7, 4, 0, 0, Math.PI * 2);
-            ctx.fill();
-        } else if (b === BIOMES.HILLS) {
-            // Cragwatch: Stone Watchtower + fluttering banner + beacon fire
-            ctx.fillStyle = '#64748b';
-            ctx.fillRect(x + 20, y + 16, 24, 28);
-            // Battlements
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(x + 18, y + 14, 6, 5);
-            ctx.fillRect(x + 29, y + 14, 6, 5);
-            ctx.fillRect(x + 40, y + 14, 6, 5);
-            // Flickering watchfire beacon on roof
-            ctx.fillStyle = '#f97316';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 11, 4 + pulse * 0.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fef08a';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 11, 2, 0, Math.PI * 2);
-            ctx.fill();
-        } else if (b === BIOMES.MOUNTAINS) {
-            // Frostpeak Citadel: Alpine Fortress with glowing forge heart
-            ctx.fillStyle = '#334155';
-            ctx.fillRect(x + 14, y + 20, 36, 24);
-            // Twin towers
-            ctx.fillStyle = '#475569';
-            ctx.fillRect(x + 12, y + 12, 12, 32);
-            ctx.fillRect(x + 40, y + 12, 12, 32);
-            // Snow-capped tower roofs
-            ctx.fillStyle = '#f8fafc';
-            ctx.fillRect(x + 12, y + 10, 12, 4);
-            ctx.fillRect(x + 40, y + 10, 12, 4);
-            // Glowing molten forge gate
-            ctx.fillStyle = '#fb923c';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 44, 7, Math.PI, 0);
-            ctx.fill();
-        }
-
-        if (ctx.restore) ctx.restore();
-    }
-
-    // =========================================================================
-    // 6. UNIQUE 1-TILE BOSS LAIRS (ONE PER BIOME)
-    // =========================================================================
-    drawBossLairTile(ctx, tile, x, y, animTick = 0) {
-        if (ctx.save) ctx.save();
-        const b = tile.biome || BIOMES.PLAINS;
-        const defeated = this.isBossDefeated(b);
-        const pulse = Math.sin(animTick * 0.14) * 3;
-
-        // Lair ritual circle base
-        ctx.fillStyle = b === BIOMES.DESERT ? '#92400e' : (b === BIOMES.MOUNTAINS ? '#1e293b' : '#1b5e20');
-        ctx.beginPath();
-        ctx.arc(x + 32, y + 32, 26, 0, Math.PI * 2);
-        ctx.fill();
-
-        // 5 Standing Pillars / Megaliths around the altar
-        const stones = [[20, 18], [44, 18], [50, 36], [32, 48], [14, 36]];
-        ctx.fillStyle = b === BIOMES.DESERT ? '#fbbf24' : (b === BIOMES.MOUNTAINS ? '#475569' : '#64748b');
-        stones.forEach(([sx, sy]) => {
-            safeRoundRect(ctx, x + sx - 4, y + sy - 8, 8, 16, 3);
-            ctx.fill();
-        });
-
-        // Center altar slab
-        ctx.fillStyle = '#334155';
-        safeRoundRect(ctx, x + 24, y + 26, 16, 12, 3);
-        ctx.fill();
-
-        if (!defeated) {
-            // Active Boss: Glowing crimson aura
-            ctx.fillStyle = '#ef4444';
-            ctx.shadowColor = '#ef4444';
-            ctx.shadowBlur = 8 + pulse;
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 32, 5.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
-        } else {
-            // Defeated Boss: Calm emerald rune
-            ctx.fillStyle = '#4ade80';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 32, 4.5, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        if (ctx.restore) ctx.restore();
-    }
-
-    // =========================================================================
-    // 8. SHRINE TILES & CORPSE / PILE OF BODIES OVERLAYS
-    // =========================================================================
-    drawShrineTile(ctx, tile, x, y, animTick) {
-        if (ctx.save) ctx.save();
-        const s = tile.shrineData || { rarity: 'common', color: '#94a3b8', used: false };
-        const pulse = Math.sin(animTick * 0.12) * 2.5;
-
-        // Stone pedestal base
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-        ctx.beginPath();
-        safeEllipse(ctx, x + 32, y + 52, 18, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#475569';
-        safeRoundRect(ctx, x + 18, y + 44, 28, 8, 2);
-        ctx.fill();
-        ctx.fillStyle = '#64748b';
-        safeRoundRect(ctx, x + 22, y + 22, 20, 24, 3);
-        ctx.fill();
-
-        // Carved obelisk top
-        ctx.fillStyle = '#94a3b8';
-        ctx.beginPath();
-        ctx.moveTo(x + 22, y + 22);
-        ctx.lineTo(x + 32, y + 11);
-        ctx.lineTo(x + 42, y + 22);
-        ctx.closePath();
-        ctx.fill();
-
-        if (!s.used) {
-            // Active glowing crystal & aura
-            ctx.fillStyle = s.color || '#38bdf8';
-            ctx.shadowColor = s.color || '#38bdf8';
-            ctx.shadowBlur = 9 + pulse;
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 30, 5.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
-        } else {
-            // Dormant / Spent Shrine
-            ctx.fillStyle = '#334155';
-            ctx.beginPath();
-            ctx.arc(x + 32, y + 30, 4, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        if (ctx.restore) ctx.restore();
-    }
-
-    drawCorpseOverlay(ctx, x, y, corpses, animTick) {
-        if (ctx.save) ctx.save();
-        const isPile = corpses.length > 1;
-        const glow = Math.sin(animTick * 0.15) * 2;
-
-        // Ground shadow under gravestone
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-        ctx.beginPath();
-        safeEllipse(ctx, x + 32, y + 53, isPile ? 24 : 18, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // If a pile of multiple fallen bodies, draw a secondary smaller gravestone slightly behind/right
-        if (isPile) {
-            ctx.fillStyle = '#455a64';
-            ctx.beginPath();
-            safeRoundRect(ctx, x + 36, y + 22, 18, 28, 5);
-            ctx.fill();
-            ctx.fillStyle = '#fbbf24';
-            ctx.fillRect(x + 44, y + 29, 2.5, 9);
-            ctx.fillRect(x + 41, y + 32, 8.5, 2.5);
-        }
-
-        // Main Fallen Hero Gravestone (Slate headstone with rounded top & golden cross)
-        const gx = isPile ? (x + 14) : (x + 18);
-        ctx.fillStyle = '#546e7a';
-        ctx.beginPath();
-        safeRoundRect(ctx, gx, y + 14, 28, 38, 7);
-        ctx.fill();
-
-        // Lighter stone highlight bevel
-        ctx.fillStyle = '#78909c';
-        ctx.beginPath();
-        safeRoundRect(ctx, gx + 2, y + 16, 12, 30, 4);
-        ctx.fill();
-
-        // Stone base plinth
-        ctx.fillStyle = '#37474f';
-        safeRoundRect(ctx, gx - 2, y + 47, 32, 6, 2);
-        ctx.fill();
-
-        // Glowing golden cross emblem on the gravestone
-        ctx.fillStyle = '#ffd54f';
-        ctx.shadowColor = '#fbbf24';
-        ctx.shadowBlur = 4 + glow;
-        ctx.fillRect(gx + 12, y + 24, 4, 15);
-        ctx.fillRect(gx + 7, y + 28, 14, 4);
-        ctx.shadowBlur = 0;
-
-        if (ctx.restore) ctx.restore();
-    }
-
-    drawBorderTile(ctx, x, y) {
-        ctx.fillStyle = '#090d16';
-        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-    }
-
-    drawPlayer(ctx, player, screenX, screenY, animTick) {
-        if (!player) return;
-        const x = screenX;
-        const y = screenY;
-        const isFlying = !!(player.canFly && player.isFlying);
-        const bob = isFlying ? (Math.sin(animTick * 0.28) * 4 - 14) : (Math.sin(animTick * 0.15) * 2);
-        const py = y + bob;
-
-        if (ctx.save) ctx.save();
-
-        // Ground shadow under player (smaller & softer when soaring in midair!)
-        ctx.fillStyle = isFlying ? 'rgba(0, 0, 0, 0.22)' : 'rgba(0, 0, 0, 0.35)';
-        ctx.beginPath();
-        safeEllipse(ctx, x + 32, y + 56, isFlying ? 11 : 16, isFlying ? 4 : 6, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Delegate to full 9-slot equipment-accurate HeroBattlerRenderer scaled neatly into the 64x64 tile!
-        if (typeof HeroBattlerRenderer !== 'undefined' && typeof HeroBattlerRenderer.drawHero === 'function') {
-            const scale = 0.68;
-            ctx.translate(x + 32, y + 30.5 + (isFlying ? -14 : 0));
-            ctx.scale(scale, scale);
-            ctx.translate(-60, -60);
-            HeroBattlerRenderer.drawHero(ctx, player, 120, 120, animTick, {
-                skipGroundShadow: true,
-                isFlying,
-                bobOffset: isFlying ? (Math.sin(animTick * 0.28) * 4) : (Math.sin(animTick * 0.15) * 2)
-            });
-            if (ctx.restore) ctx.restore();
-            return;
-        }
-
-        // Radiant Feathered Wings (fallback when HeroBattlerRenderer is unavailable)
-        if (player.canFly) {
-            const flap = isFlying ? Math.sin(animTick * 0.45) : Math.sin(animTick * 0.08) * 0.2;
-            const span = isFlying ? 25 : 15;
-            const lift = isFlying ? (flap * 12 - 6) : (flap * 2 + 2);
-            const midLift = isFlying ? (flap * 6 - 3) : 1;
-
-            if (isFlying) {
-                ctx.shadowColor = 'rgba(251, 191, 36, 0.55)';
-                ctx.shadowBlur = 8;
-            }
-            ctx.fillStyle = '#fef3c7';
-            ctx.strokeStyle = '#f59e0b';
-            ctx.lineWidth = 1.4;
-
-            // Left Wing
-            ctx.beginPath();
-            ctx.moveTo(x + 22, py + 28);
-            ctx.quadraticCurveTo(x + 22 - span * 0.55, py + 18 + midLift, x + 22 - span, py + 20 + lift);
-            ctx.quadraticCurveTo(x + 22 - span * 0.65, py + 34 + lift * 0.45, x + 22, py + 36);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-
-            // Right Wing
-            ctx.beginPath();
-            ctx.moveTo(x + 42, py + 28);
-            ctx.quadraticCurveTo(x + 42 + span * 0.55, py + 18 + midLift, x + 42 + span, py + 20 + lift);
-            ctx.quadraticCurveTo(x + 42 + span * 0.65, py + 34 + lift * 0.45, x + 42, py + 36);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.shadowBlur = 0;
-        }
-
-        const pal = (typeof HeroAppearance !== 'undefined' && typeof HeroAppearance.resolvePalette === 'function')
-            ? HeroAppearance.resolvePalette(player.appearance)
-            : {
-                bodyType: 'boy', bottomType: 'pants',
-                skin: '#ffcc99', skinShade: '#e2a36b',
-                hairStyle: 'parted', hair: '#5d4037', hairHighlight: '#8d6e63',
-                shirt: '#bcaaa4', shirtTrim: '#e7e5e4',
-                bottom: '#4e342e', bottomShade: '#36211c',
-                shoe: '#3e2723', shoeTrim: '#5d4037',
-                buckleStyle: 'square', buckle: '#ffb300', buckleRim: '#fef08a'
-            };
-
-        const cx = x + 32;
-        const headY = py + 16;
-
-        // Back hair layer behind shoulders (flowing styles like ponytail, long straight, twin tails, braid)
-        if (typeof HeroBattlerRenderer !== 'undefined' && typeof HeroBattlerRenderer.drawHairBack === 'function') {
-            HeroBattlerRenderer.drawHairBack(ctx, cx, headY, pal, 10, animTick);
-        }
-
-        // Worn Traveler Pants (scuffed knees + dusty cuffs)
-        ctx.fillStyle = pal.bottom;
-        ctx.fillRect(x + 22, py + 40, 8, 9);
-        ctx.fillRect(x + 34, py + 40, 8, 9);
-        ctx.fillStyle = pal.bottomShade;
-        ctx.fillRect(x + 28, py + 41, 2, 7);
-        ctx.fillRect(x + 34, py + 41, 2, 7);
-        ctx.fillStyle = 'rgba(214, 196, 168, 0.22)';
-        ctx.fillRect(x + 23, py + 43, 4, 2.5);
-        ctx.fillRect(x + 36, py + 43, 4, 2.5);
-        ctx.fillStyle = 'rgba(84, 62, 40, 0.42)';
-        ctx.fillRect(x + 22, py + 46.5, 8, 2);
-        ctx.fillRect(x + 34, py + 46.5, 8, 2);
-
-        // Worn Dusty Boots
-        ctx.fillStyle = pal.shoe;
-        ctx.fillRect(x + 21, py + 47, 9, 6);
-        ctx.fillRect(x + 34, py + 47, 9, 6);
-        ctx.fillStyle = pal.shoeTrim;
-        ctx.fillRect(x + 22, py + 47, 7, 1.4);
-        ctx.fillRect(x + 35, py + 47, 7, 1.4);
-        ctx.fillStyle = 'rgba(18, 12, 9, 0.6)';
-        ctx.fillRect(x + 21, py + 51.5, 9, 1.5);
-        ctx.fillRect(x + 34, py + 51.5, 9, 1.5);
-        ctx.fillStyle = 'rgba(116, 88, 56, 0.5)';
-        ctx.fillRect(x + 22, py + 50, 4, 1.5);
-        ctx.fillRect(x + 37, py + 50, 4, 1.5);
-
-        // Worn Traveler Shirt / Tunic
-        ctx.fillStyle = pal.shirt;
-        ctx.beginPath();
-        safeRoundRect(ctx, x + 20, py + 22, 24, 19, 5);
-        ctx.fill();
-        // Shirt weave & worn patch / dust smudge
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-        ctx.fillRect(x + 20, py + 25, 2.5, 12);
-        ctx.fillRect(x + 41.5, py + 25, 2.5, 12);
-        ctx.fillStyle = 'rgba(25, 18, 14, 0.24)';
-        ctx.fillRect(x + 35, py + 29, 5, 5);
-        ctx.fillStyle = 'rgba(82, 60, 38, 0.30)';
-        ctx.fillRect(x + 23, py + 32, 6, 3);
-        // Shirt Collar Trim
-        ctx.fillStyle = pal.shirtTrim;
-        ctx.beginPath();
-        ctx.moveTo(cx - 5, py + 22);
-        ctx.lineTo(cx, py + 28);
-        ctx.lineTo(cx + 5, py + 22);
-        ctx.closePath();
-        ctx.fill();
-
-        // Belt & Custom Buckle Style + Color
-        ctx.fillStyle = '#2d1c16';
-        ctx.fillRect(x + 20, py + 36, 24, 4);
-        if (typeof HeroBattlerRenderer !== 'undefined' && typeof HeroBattlerRenderer.drawBeltBuckle === 'function') {
-            HeroBattlerRenderer.drawBeltBuckle(ctx, cx, py + 38, pal.buckleStyle, pal.buckle, pal.buckleRim, 0.72);
-        } else {
-            ctx.fillStyle = pal.buckle;
-            ctx.fillRect(x + 29, py + 36, 6, 4);
-        }
-
-        // Head (Custom Skin Tone)
-        ctx.fillStyle = pal.skin;
-        ctx.beginPath();
-        ctx.arc(cx, headY, 10, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Stoic neutral eyes, brows & flat mouth
-        ctx.fillStyle = '#1b1714';
-        ctx.fillRect(x + 27.8, py + 14.8, 2.2, 2.8);
-        ctx.fillRect(x + 34, py + 14.8, 2.2, 2.8);
-        ctx.fillStyle = pal.hairStyle === 'bald' ? pal.skinShade : pal.hair;
-        ctx.fillRect(x + 27.2, py + 13.2, 3.4, 1);
-        ctx.fillRect(x + 33.4, py + 13.2, 3.4, 1);
-        ctx.fillStyle = 'rgba(42, 26, 16, 0.68)';
-        ctx.fillRect(x + 29.8, py + 19.6, 4.4, 1);
-
-        // Front Hair Style & Color
-        if (typeof HeroBattlerRenderer !== 'undefined' && typeof HeroBattlerRenderer.drawHairFront === 'function') {
-            HeroBattlerRenderer.drawHairFront(ctx, cx, headY, pal, 10);
-        } else if (pal.hairStyle !== 'bald') {
-            ctx.fillStyle = pal.hair;
-            ctx.beginPath();
-            ctx.arc(cx, py + 14, 10, Math.PI, 0);
-            ctx.closePath();
-            ctx.fill();
-        }
-
-        if (ctx.restore) ctx.restore();
-    }
-
-    // =========================================================================
-    // FULL WORLD MAP / MINIMAP RENDERER (FOR OVERVIEW MODAL)
+    // FULL WORLD MAP (FOR OVERVIEW MODAL): two pixels per tile, enlarged
     // =========================================================================
     renderWorldOverview(ctx, canvasWidth, canvasHeight, player) {
-        if (!ctx) return;
+        if (!ctx || !MapArt.available) return;
+        const Z = 2, W = this.width * Z, H = this.height * Z, p = new Px(W, H), K = canvasWidth / W;
+        for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) {
+            const t = this.tiles[y][x], pal = MapArt.GROUND[t.biome] || MapArt.GROUND.Plains, [base, lo] = pal[this.groundShade(t)];
+            for (let j = 0; j < Z; j++) for (let i = 0; i < Z; i++) {
+                let c = base;
+                if (t.type === TILE_TYPES.BORDER) c = 'ink';
+                else if (t.type === TILE_TYPES.WATER) c = MapArt.hash(x * 2 + i, y * 2 + j, 5) > 0.9 ? 'b2' : 'b3';
+                else if (t.type === TILE_TYPES.BRIDGE) c = 'e4';
+                else if (t.type === TILE_TYPES.ROAD || t.type === TILE_TYPES.TOWN) c = 'd1';
+                else if (MapArt.hash(x * 2 + i, y * 2 + j, 9) > 0.9) c = lo;
+                p.put(x * Z + i, y * Z + j, c);
+            }
+        }
+        // Tiny trees, crags and peaks where the way is blocked
+        const R = { Plains: ['g4', 'g4'], Forest: ['f4', 'f4'], Desert: ['e5', 'y4'], Hills: ['o4', 's3'], Mountains: ['s5', 'w'] };
+        for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) {
+            const t = this.tiles[y][x]; if (t.type !== TILE_TYPES.OBSTACLE) continue;
+            const [a, b] = R[t.biome] || R.Plains; p.put(x * Z, y * Z + 1, a); p.put(x * Z + 1, y * Z + 1, a); p.put(x * Z, y * Z, a); if ((x + y) % 2) p.put(x * Z, y * Z, b);
+        }
+        const mark = (tx, ty, rows, key, ox = 0, oy = 0) => { const q = new Px(rows[0].length + 2, rows.length + 2); q.map(1, 1, rows, key); q.outline(); p.stampOver(q, tx * Z + 1 - (q.w >> 1) + ox, ty * Z + 1 - (q.h >> 1) + oy); };
+        for (const s of this.shrines || []) {
+            if (!this.isShrineRevealedOnMap(s)) continue;
+            const c = s.used ? ['s3', 's4'] : { common: ['w', 's1'], rare: ['w', 'b2'], epic: ['w', 'p2'], legendary: ['w', 'y2'] }[s.rarity] || ['w', 'b2'];
+            mark(s.x, s.y, s.used ? ['a.a', '.b.', 'a.a'] : ['..b..', '.bab.', 'babbb', '.bbb.', '..b..'], { a: c[0], b: c[1] });
+        }
+        for (const b of BIOME_ORDER) { const l = this.bossLairs[b], done = this.isBossDefeated(b); mark(l.x, l.y, done ? ['......b', '.....bb', 'b...bb.', 'bb.bb..', '.bbb...', '..b....'] : ['.aaaaa.', 'aaaaaaa', 'a.aaa..', 'a..a..a', 'aaa.aaa', '.a.a.a.'], { a: 'r2', b: 'g1' }); }
+        const HOUSE = { Plains: ['r2', 'w'], Forest: ['g2', 'e3'], Desert: ['y2', 'w'], Hills: ['s4', 's1'], Mountains: ['b2', 's1'] };
+        for (const b of BIOME_ORDER) { const t = this.towns[b]; mark(t.x, t.y, ['....a....', '..aaaaa..', 'aaaaaaaaa', '.wwwwwww.', '.wwydyww.', '.wwwdwww.'], { a: HOUSE[b][0], w: HOUSE[b][1], d: 'e7', y: 'y2' }); }
+        const bodies = this.getActiveCorpseLocations();
+        for (const l of bodies) mark(l.x, l.y, ['.sss.', 'ssyss', 'syyys', 'ssyss', 'sssss'], { s: 's1', y: 'y3' });
+        if (player) mark(player.x, player.y, ['...w...', '..www..', '.wwwww.', '...w...'], { w: 'w' }, 0, -9);
+        if (player) mark(player.x, player.y, ['.www.', 'wbbbw', 'wbbbw', 'wbbbw', '.www.'], { w: 'w', b: 'b2' });
         ctx.clearRect(0, 0, canvasWidth, canvasHeight);
-        const scaleX = canvasWidth / this.width;
-        const scaleY = canvasHeight / this.height;
-
-        const biomeColors = {
-            [BIOMES.PLAINS]:    { light: '#4caf50', medium: '#43a047', dark: '#558b2f', obs: '#334e40' },
-            [BIOMES.FOREST]:    { light: '#2e7d32', medium: '#33691e', dark: '#1b5e20', obs: '#0f3818' },
-            [BIOMES.DESERT]:    { light: '#f0c274', medium: '#dfa650', dark: '#c28232', obs: '#9c5a18' },
-            [BIOMES.HILLS]:     { light: '#748c56', medium: '#5e7248', dark: '#475442', obs: '#3b493f' },
-            [BIOMES.MOUNTAINS]: { light: '#64748b', medium: '#475569', dark: '#334155', obs: '#1e293b' }
+        blitPixels(ctx, p.canvas(), 0, 0, canvasWidth, canvasHeight);
+        const label = (text, x, y, c) => {
+            ctx.font = `${Math.round(K * 6)}px Oakhaven, monospace`; ctx.textAlign = 'center';
+            const X = Math.round((x * Z + 1) * K), Y = Math.round(y * Z * K); ctx.fillStyle = PAL.ink;
+            for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) ctx.fillText(text, X + i * K * 0.6, Y + j * K * 0.6);
+            ctx.fillStyle = PAL[c]; ctx.fillText(text, X, Y);
         };
-
-        for (let y = 0; y < this.height; y++) {
-            for (let x = 0; x < this.width; x++) {
-                const tile = this.tiles[y][x];
-                const pal = biomeColors[tile.biome] || biomeColors[BIOMES.PLAINS];
-                let color = pal.light;
-
-                if (tile.type === TILE_TYPES.BORDER) color = '#090d16';
-                else if (tile.type === TILE_TYPES.WATER) color = '#0284c7';
-                else if (tile.type === TILE_TYPES.BRIDGE) color = '#fde68a';
-                else if (tile.type === TILE_TYPES.ROAD) color = '#e5c07b';
-                else if (tile.type === TILE_TYPES.OBSTACLE) color = pal.obs;
-                else if (tile.shadeTier === SHADE_TIERS.MEDIUM || tile.subTerrain === 'lush') color = pal.medium;
-                else if (tile.shadeTier === SHADE_TIERS.DARK || tile.subTerrain === 'rugged') color = pal.dark;
-
-                ctx.fillStyle = color;
-                ctx.fillRect(
-                    Math.floor(x * scaleX),
-                    Math.floor(y * scaleY),
-                    Math.ceil(scaleX),
-                    Math.ceil(scaleY)
-                );
-            }
-        }
-
-        // Draw Revealed Shrines (Revealed when the region's Boss is slain or once claimed)
-        // - Unclaimed Shrines: Bright glowing Diamond marker colored by rarity with crisp white border
-        // - Claimed Shrines: Muted dark gray circle with dim border & inner cross
-        if (Array.isArray(this.shrines)) {
-            for (const shrine of this.shrines) {
-                if (!this.isShrineRevealedOnMap(shrine)) continue;
-                const sx = (shrine.x + 0.5) * scaleX;
-                const sy = (shrine.y + 0.5) * scaleY;
-
-                if (shrine.used) {
-                    // Claimed / Spent Shrine
-                    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-                    ctx.beginPath();
-                    ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.strokeStyle = '#64748b';
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-
-                    if (ctx.moveTo && ctx.lineTo) {
-                        ctx.beginPath();
-                        ctx.moveTo(sx - 1.8, sy - 1.8);
-                        ctx.lineTo(sx + 1.8, sy + 1.8);
-                        ctx.moveTo(sx + 1.8, sy - 1.8);
-                        ctx.lineTo(sx - 1.8, sy + 1.8);
-                        ctx.stroke();
-                    }
-                } else {
-                    // Unclaimed Shrine (Diamond Gem Marker)
-                    const r = 5.2;
-                    ctx.fillStyle = shrine.color || '#a855f7';
-                    ctx.shadowColor = shrine.color || '#a855f7';
-                    ctx.shadowBlur = 5;
-                    ctx.beginPath();
-                    if (ctx.moveTo && ctx.lineTo && ctx.closePath) {
-                        ctx.moveTo(sx, sy - r);
-                        ctx.lineTo(sx + r, sy);
-                        ctx.lineTo(sx, sy + r);
-                        ctx.lineTo(sx - r, sy);
-                        ctx.closePath();
-                    } else {
-                        ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
-                    }
-                    ctx.fill();
-                    ctx.shadowBlur = 0;
-                    ctx.strokeStyle = '#ffffff';
-                    ctx.lineWidth = 1.4;
-                    ctx.stroke();
-                }
-            }
-        }
-
-        // Draw Boss Lair Markers
-        for (const biome of BIOME_ORDER) {
-            const b = this.bossLairs[biome];
-            const px = (b.x + 0.5) * scaleX;
-            const py = (b.y + 0.5) * scaleY;
-            ctx.fillStyle = this.isBossDefeated(biome) ? '#4ade80' : '#ef4444';
-            ctx.beginPath();
-            ctx.arc(px, py, 5.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#090d16';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-        }
-
-        // Draw Town Markers & Labels
-        ctx.font = 'bold 11px Segoe UI, sans-serif';
-        ctx.textAlign = 'center';
-        for (const biome of BIOME_ORDER) {
-            const t = this.towns[biome];
-            const px = (t.x + 0.5) * scaleX;
-            const py = (t.y + 0.5) * scaleY;
-
-            ctx.fillStyle = '#fbbf24';
-            ctx.beginPath();
-            ctx.arc(px, py, 6, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#090d16';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-
-            ctx.fillStyle = '#ffffff';
-            ctx.shadowColor = '#000000';
-            ctx.shadowBlur = 4;
-            ctx.fillText(`${biome} Town`, px, py - 9);
-            ctx.shadowBlur = 0;
-        }
-
-        // Draw Fallen Player Bodies (Gravestone Markers on World Map until picked up!)
-        const corpseLocations = this.getActiveCorpseLocations();
-        for (const loc of corpseLocations) {
-            const cx = (loc.x + 0.5) * scaleX;
-            const cy = (loc.y + 0.5) * scaleY;
-
-            // Slate gravestone body with dark border
-            ctx.fillStyle = '#94a3b8';
-            ctx.strokeStyle = '#090d16';
-            ctx.lineWidth = 1.6;
-            ctx.beginPath();
-            safeRoundRect(ctx, cx - 5, cy - 6, 10, 12, 3);
-            ctx.fill();
-            ctx.stroke();
-
-            // Golden cross on gravestone marker
-            ctx.fillStyle = '#ffd54f';
-            ctx.fillRect(cx - 1, cy - 3.5, 2, 7);
-            ctx.fillRect(cx - 3, cy - 2, 6, 2);
-
-            if (ctx.fillText) {
-                ctx.font = 'bold 10px Segoe UI, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillStyle = '#fef08a';
-                ctx.shadowColor = '#000000';
-                ctx.shadowBlur = 4;
-                const label = loc.count > 1 ? `🪦 Bodies (${loc.count})` : `🪦 Body`;
-                ctx.fillText(label, cx, cy - 8);
-                ctx.shadowBlur = 0;
-            }
-        }
-
-        // Draw Player Marker
-        if (player) {
-            const px = (player.x + 0.5) * scaleX;
-            const py = (player.y + 0.5) * scaleY;
-            ctx.fillStyle = '#38bdf8';
-            ctx.beginPath();
-            ctx.arc(px, py, 6.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 2;
-            ctx.stroke();
-        }
+        for (const b of BIOME_ORDER) label(`${b} Town`, this.towns[b].x, this.towns[b].y - 3, 'w');
+        for (const l of bodies) label(l.count > 1 ? `Bodies (${l.count})` : 'Body', l.x, l.y - 2, 'y1');
     }
 }
 
