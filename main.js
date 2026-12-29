@@ -1,8 +1,8 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.5.0';
-// Earlier versions whose saves are identical in format: 0.4.11 and 0.5.0 only changed graphics and sound, so older heroes carry on.
-const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.4.11', '0.4.10'];
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.0';
+// Earlier versions whose saves are identical in format: 0.4.11, 0.5.0 and 0.6.0 only changed graphics and sound, so older heroes carry on.
+const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.5.0', '0.4.11', '0.4.10'];
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -368,7 +368,7 @@ class GameController {
         try {
             const raw = localStorage.getItem(SAVE_STORAGE_KEY);
             if (!raw) return null;
-            const parsed = JSON.parse(raw);
+            const parsed = JSON.parse(raw.replaceAll('Fire Beatle', 'Fire Beetle'));     // the name's old spelling, kept with fallen heroes
             if (!parsed || typeof parsed !== 'object' || !parsed.player) return null;
             // Ignore saves from any incompatible (or unversioned) version — start fresh from naming screen!
             if (!COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion)) {
@@ -1791,7 +1791,7 @@ class GameController {
                 this.updateUI();
                 this.syncAdminPanel();
             } else {
-                this.addWorldLog(`⛩️ This Shrine of ${s.statName} is already spent.`);
+                this.addWorldLog(`⛩️ This Shrine of ${s.statName} is already spent. Its fire is out.`);
             }
             return;
         }
@@ -3257,7 +3257,7 @@ class GameController {
         if (this.lairEntryBody) {
             this.lairEntryBody.innerHTML = `
                 <p>The <strong>${bossFull}</strong> lies defeated at your feet. Beyond the shattered summit archway yawns the entrance to the <strong>${bossLabel}'s lair</strong>, gleaming with unfathomable gold and ancient power.</p>
-                <p style="color:#8e9ab0;font-size: 14px; font-family: var(--type-tall);">Do you want to enter the <strong>${bossLabel}'s lair</strong>?</p>
+                <p style="color:#8e9ab0;font-size: 18px; font-family: var(--type-bold);">Do you want to enter the <strong>${bossLabel}'s lair</strong>?</p>
             `;
         }
         if (this.lairEntryActions) {
@@ -3304,7 +3304,7 @@ class GameController {
                     You descend into the ${bossLabel}'s lair. Mountains of gold, priceless relics, and pulsing tides of ancient power surround you. You have defeated the ${bossLabel} and claimed all that it owned… and it feels… <strong>good</strong>.
                 </div>
                 <p>The darkness of the summit coils around <strong>${this.player.name}</strong>. Your gear, your stats, your strength—everything you forged now crowns the Mountains as the new <strong>Forsaken Hero</strong> (infused with ${dragonHpMin.toLocaleString()}–${dragonHpMax.toLocaleString()} HP).</p>
-                <p style="color:#8e9ab0;font-size: 14px; font-family: var(--type-tall);">A new era begins. Another adventurer will rise south of Oakhaven to challenge the <strong>Forsaken Hero</strong>.</p>
+                <p style="color:#8e9ab0;font-size: 18px; font-family: var(--type-bold);">A new era begins. Another adventurer will rise south of Oakhaven to challenge the <strong>Forsaken Hero</strong>.</p>
                 ${cheekyHintHtml}
             `;
         }
@@ -3667,9 +3667,9 @@ class GameController {
             return `
                 <button type="button" class="level-stat-choice-btn" data-djinn-attr="${ak}" style="padding:9px 10px;">
                     <div class="stat-choice-header" style="padding-bottom:4px;">
-                        <span style="font-size: 14px; font-family: var(--type-tall);">${def.icon} ${def.name}</span>
+                        <span style="font-size: 18px; font-family: var(--type-bold);">${def.icon} ${def.name}</span>
                     </div>
-                    <div class="modal-desc" style="font-size: 14px; font-family: var(--type-tall);">${def.desc}</div>
+                    <div class="modal-desc" style="font-size: 18px; font-family: var(--type-bold);">${def.desc}</div>
                 </button>
             `;
         }).join('') + `</div><button type="button" id="btn-djinn-back" class="secondary-btn wish-back-btn">← Back to Wishes</button>`;
@@ -5567,7 +5567,7 @@ class GameController {
                         <div>• <strong>Boss Defeat Rewards:</strong> Grants a full current level's EXP + <strong>bonus Stat Points</strong> (1 / 3 / 9 / 27 / 81), unlocks new equipment slots in all shops, reveals all shrines in that region, and <strong>doubles the power of every remaining uncollected shrine</strong> on the map.</div>
                         <div>• <strong>Auto-Clear Previous Region:</strong> Once you defeat a region's Boss (e.g., Forest Boss), encounters in the <em>previous</em> region (Plains) resolve instantly for full Gold &amp; EXP without opening combat.</div>
                         <div>• <strong>Permadeath &amp; Corpses:</strong> If you die, your body remains on the map holding <strong>up to 3 random equipped items</strong> (reset to <strong>Lv.1 / 0 EXP</strong>, keeping their region &amp; enhancements; bag items are lost) and your gold (10%–20% recovered, boosted by CHA). Dying to a Boss places your body <strong>1 tile South</strong> of the Boss Lair so you can reclaim it safely.</div>
-                        <div>• <strong>Shrine Discovery:</strong> Any shrine visible on your 9×9 screen is automatically recorded on your World Map (<strong>M</strong>).</div>
+                        <div>• <strong>Shrine Discovery:</strong> Step onto a shrine with a lit ring to gain its stat, once. Any shrine visible on your 9×9 screen is automatically recorded on your World Map (<strong>M</strong>).</div>
                     </div>
                 </div>
                 <div class="guide-section">
@@ -6449,9 +6449,9 @@ class GameController {
                         <button type="button" id="admin-btn-toggle-titangrip" class="admin-btn ${p.canDualWield2H ? 'success' : ''}" title="Grant/Remove Titan's Grip (2H Dual-Wield)">⚔️ 2H DW: ${p.canDualWield2H ? 'ON' : 'OFF'}</button>
                         <button type="button" id="admin-btn-wipe-save" class="admin-btn danger" title="Clear browser auto-save from localStorage">🗑️ Wipe Auto-Save</button>
                     </div>
-                    <div style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;margin-top:5px;">
+                    <div style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-top:5px;">
                         Mountains Boss: <strong style="color:#fff2a6;">${this.runState.forsakenHeroBoss ? `Forsaken Hero (${this.runState.forsakenHeroBoss.heroName} Lv.${this.runState.forsakenHeroBoss.level})` : 'Ancient Dragon'}</strong> • Cycles: <strong>${this.runState.lairCyclesCount || 0}</strong>
-                        ${this.runState.forsakenHeroBoss ? ` <button type="button" id="admin-btn-reset-dragon" class="admin-btn" style="padding:1px 6px;font-size: 10px; font-family: var(--type-small);margin-left:4px;">Reset to Dragon</button>` : ''}
+                        ${this.runState.forsakenHeroBoss ? ` <button type="button" id="admin-btn-reset-dragon" class="admin-btn" style="padding:1px 6px;font-size: 14px; font-family: var(--type-tall);margin-left:4px;">Reset to Dragon</button>` : ''}
                     </div>
                 </div>
             </div>
@@ -6576,7 +6576,7 @@ class GameController {
         const attrKeys = Array.isArray(e.attributes) ? e.attributes : [];
         const attrsBarHtml = attrBadges.length > 0
             ? attrBadges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('')
-            : `<span style="font-size: 10px; font-family: var(--type-small);color:#8e9ab0;">No active attributes</span>`;
+            : `<span style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;">No active attributes</span>`;
 
         const attrInputsHtml = attrKeys.length > 0
             ? `<div class="admin-enemy-attrs-inputs">
@@ -6594,7 +6594,7 @@ class GameController {
                     <div>
                         <strong>${e.isBoss ? '👑 ' : (e.isSpecial ? '✨ ' : '')}${e.name} (T${e.tier})</strong>
                         <span class="admin-enemy-tp-badge ${tpMismatch ? 'mismatch' : ''}" data-enemy-tp-badge>${tpSum.toLocaleString()} / ${e.traitPoints.toLocaleString()} TP</span>
-                        <div class="admin-enemy-summary-line" data-enemy-summary style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;margin-top:2px;">${this.buildAdminEnemySummaryLine(e)}</div>
+                        <div class="admin-enemy-summary-line" data-enemy-summary style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-top:2px;">${this.buildAdminEnemySummaryLine(e)}</div>
                     </div>
                     <button type="button" class="admin-fight-btn" data-fight-enemy="${e.id}">⚔️ Fight</button>
                 </div>
@@ -6907,15 +6907,15 @@ class GameController {
                 <div class="admin-enemy-header">
                     <div>
                         <strong>👑 Forsaken Hero (${snap.heroName} Lv.${snap.level})</strong>
-                        <div style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;margin-top:2px;">
+                        <div style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-top:2px;">
                             ${snap.damageType === 'magical' ? '🔮 Magic' : '⚔️ Phys'} ${fmt1(snap.minAtk)}–${fmt1(snap.maxAtk)} | ❤️ ${hpMin.toLocaleString()}–${hpMax.toLocaleString()} | 🛡️ ${snap.armor} | 🔮 ${snap.magicArmor}
                         </div>
-                        <div style="font-size: 14px; font-family: var(--type-tall);color:#fff2a6;margin-top:2px;">Gear: ${snap.weaponSummary || 'Fists'}</div>
+                        <div style="font-size: 18px; font-family: var(--type-bold);color:#fff2a6;margin-top:2px;">Gear: ${snap.weaponSummary || 'Fists'}</div>
                     </div>
                     <button type="button" class="admin-fight-btn" data-fight-enemy="forsaken_hero">⚔️ Fight</button>
                 </div>
                 <div class="admin-enemy-attrs-bar">
-                    ${badges.length > 0 ? badges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('') : `<span style="font-size: 10px; font-family: var(--type-small);color:#8e9ab0;">No active attributes</span>`}
+                    ${badges.length > 0 ? badges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('') : `<span style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;">No active attributes</span>`}
                 </div>
             </div>
         `;
@@ -6938,7 +6938,7 @@ class GameController {
             const badges = Mob.formatEnemyAttributeBadges(enemyCfg);
             attrsBar.innerHTML = badges.length > 0
                 ? badges.map(b => `<span class="admin-attr-chip">${b}</span>`).join('')
-                : `<span style="font-size: 10px; font-family: var(--type-small);color:#8e9ab0;">No active attributes</span>`;
+                : `<span style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;">No active attributes</span>`;
         }
     }
 
@@ -6974,14 +6974,15 @@ class GameController {
     // =========================================================================
     // MAIN RENDER LOOP
     // =========================================================================
-    // Chooses the tune for what is on screen; it starts only once the player has clicked into the game
+    // Chooses the tune for what is on screen; it starts only once the player has clicked into the game.
+    // A fight ends with the victory tune; the region's tune then goes on from where it stopped
     updateMusic() {
         const sm = window.soundManager, ce = this.combatEngine;
         if (!sm || !sm.ctx) return;
         const shown = (el) => !!el && el.classList.contains('active');
         let tune = this.player ? this.gameMap.getBiome(this.player.x, this.player.y) : null;
         if (shown(this.townModal)) tune = 'town';
-        if (ce && shown(ce.modal)) tune = ce.isCombatActive && ce.mob ? (ce.mob.isBoss ? 'boss' : 'battle') : null;
+        if (ce && shown(ce.modal)) tune = ce.victoryShown ? 'victory' : ce.mob && this.player.isAlive() ? (ce.mob.isBoss ? 'boss' : 'battle') : null;
         if (this.isPlayerDead || shown(this.charCreateModal) || shown(this.saveResumeModal)) tune = null;
         sm.setScene(tune);
     }

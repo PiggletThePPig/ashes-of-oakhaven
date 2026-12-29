@@ -36,8 +36,11 @@ class CombatEngine {
         this.timer = null;
         this.counterTimer = null;
         this.animFrameId = null;
-        this.combatAnimTick = 0;
-        this.activeVfx = [];
+        this.stage = null;      // the arena (FightStage)
+        this.script = null;     // beats of the round being settled
+        this.show = [];         // beats waiting to be seen
+        this.view = null;       // what the bars show while beats are waiting
+        this.after = null;
         this.tickCount = 0;
         this.isCombatActive = false;
         this.combatFinished = false;
@@ -254,21 +257,17 @@ class CombatEngine {
         this.mobNameHeader = document.getElementById('combat-mob-name');
         this.mobTitle = document.getElementById('combat-mob-title');
         this.playerTitle = document.getElementById('combat-player-title');
-        this.mobVisual = document.getElementById('combat-mob-visual');
-        this.playerVisual = document.getElementById('combat-player-visual');
+        this.arenaEl = document.getElementById('combat-stage');
 
         this.mobCard = document.getElementById('combat-mob-card');
         this.playerCard = document.getElementById('combat-player-card');
-        this.mobFloatingLayer = document.getElementById('mob-floating-layer');
-        this.playerFloatingLayer = document.getElementById('player-floating-layer');
 
         this.mobHpBar = document.getElementById('combat-mob-hp-bar');
         this.mobHpText = document.getElementById('combat-mob-hp-text');
         this.mobStatusTray = document.getElementById('mob-status-tray');
         this.playerStatusTray = document.getElementById('player-status-tray');
-        this.playerAttrProcBar = document.getElementById('player-attr-proc-bar');
-        this.mobAttrProcBar = document.getElementById('mob-attr-proc-bar');
-        this.attrProcBar = this.mobAttrProcBar;
+        this.mobHpGhost = document.getElementById('combat-mob-hp-ghost');
+        this.playerHpGhost = document.getElementById('combat-player-hp-ghost');
         this.playerHpBar = document.getElementById('combat-player-hp-bar');
         this.playerShieldBars = [
             document.getElementById('combat-player-shield-bar-1'),
@@ -327,7 +326,9 @@ class CombatEngine {
         this.isCombatActive = true;
         this.combatFinished = false;
         this.fleeQueued = false;
-        this.activeVfx = [];
+        this.script = null; this.show = []; this.view = null; this.after = null;
+        this.victoryShown = false;
+        if (this.btnFinish) this.btnFinish.onclick = null;
         this.isDummyCombat = !!(mob && (mob.isDummy || mob.infiniteHp));
         this.simPlayerHp = player ? player.maxHp : 20;
         this.initialDummyLifeShields = (this.isDummyCombat && player && Array.isArray(player.lifeShields))
@@ -380,15 +381,7 @@ class CombatEngine {
                 : (player.name || 'You');
         }
 
-        this.renderMobVisual(mob);
-        this.renderPlayerVisual();
-        this.startCombatAnimation();
-
         if (this.combatLog) this.combatLog.innerHTML = '';
-        if (this.mobFloatingLayer) this.mobFloatingLayer.innerHTML = '';
-        if (this.playerFloatingLayer) this.playerFloatingLayer.innerHTML = '';
-        if (this.playerAttrProcBar) this.playerAttrProcBar.innerHTML = '';
-        if (this.mobAttrProcBar) this.mobAttrProcBar.innerHTML = '';
 
         const hpDesc = this.isDummyCombat ? '∞ HP (Infinite)' : `HP: ${_fc(mob.maxHp)}`;
         const dmgTypeLabel = mob.damageType === 'magical' ? '🔮 Magical' : '⚔️ Physical';
@@ -426,6 +419,12 @@ class CombatEngine {
 
         this.updateCombatVitalsUI();
         if (this.modal) this.modal.classList.add('active');
+        // The arena measures its frame, so it is set up once the window is on screen
+        if (typeof FightStage !== 'undefined' && this.arenaEl) {
+            if (!this.stage) this.stage = new FightStage(this.arenaEl);
+            this.stage.reset(player, mob, performance.now(), this.speedMultiplier);
+            this.startCombatAnimation();
+        }
 
         // Ranged opening attacks are strung out across ticks (1 ranged volley per tick while rangedVolleyActive is true)
         this.timer = setInterval(() => this.combatTick(), this.tickIntervalMs);
@@ -535,11 +534,13 @@ class CombatEngine {
     // Full Heal button in Dummy Combat: restores simulated HP to full (without resetting tick count or cumulative telemetry)
     fullHealDummyPlayer() {
         if (!this.isDummyCombat || !this.player) return false;
+        this.openScript();
+        const missing = _r1(this.player.maxHp - this.simPlayerHp);
         this.simPlayerHp = this.player.maxHp;
-        this.flashCard(this.playerCard, 'heal');
-        this.spawnFloatingText(this.playerFloatingLayer, `💚 FULL HEAL`, 'dmg-dodge');
+        this.beat('note', 'player');
+        this.number('player', 'heal', missing);
         this.addLog(`💚 <strong>Simulated Full Heal!</strong> Restored Simulated HP to <strong>${_f1(this.simPlayerHp)} / ${_f1(this.player.maxHp)}</strong>.`, 'heal');
-        this.updateCombatVitalsUI();
+        this.playNow();
         return true;
     }
 
@@ -547,6 +548,7 @@ class CombatEngine {
     resetDummyCombat() {
         if (!this.isDummyCombat || !this.player || !this.mob) return false;
         this.clearCombatTimers();
+        this.flushShow();
         this.tickCount = 0;
         this.simPlayerHp = this.player.maxHp;
         if (Array.isArray(this.initialDummyLifeShields)) {
@@ -573,10 +575,6 @@ class CombatEngine {
         this.initRangedVolleyPhase();
 
         if (this.combatLog) this.combatLog.innerHTML = '';
-        if (this.mobFloatingLayer) this.mobFloatingLayer.innerHTML = '';
-        if (this.playerFloatingLayer) this.playerFloatingLayer.innerHTML = '';
-        if (this.playerAttrProcBar) this.playerAttrProcBar.innerHTML = '';
-        if (this.mobAttrProcBar) this.mobAttrProcBar.innerHTML = '';
 
         this.addLog(
             `🔄 <strong>Dummy Combat & Telemetry Reset!</strong> Simulated HP restored to ${_f1(this.simPlayerHp)} / ${_f1(this.player.maxHp)} and all stacking effects/stats cleared.`,
@@ -640,291 +638,137 @@ class CombatEngine {
             fireRangedWithDouble(ohw, true, ohLabel, false);
         }
 
-        if (shotsFired > 0) {
-            this.updateCombatVitalsUI();
-        }
+        if (shotsFired > 0) this.updateCombatVitalsUI();
         return shotsFired;
     }
 
-    addVfx(type, target = 'mob', duration = 20) {
-        if (type === 'slash' || type === 'crit') this.animateFighter(target, 'hit');
-        if (type === 'dodge' || type === 'block') {
-            this.animateFighter(target, type);
-            if (typeof window !== 'undefined' && window.soundManager) type === 'block' ? window.soundManager.playBlock() : target === 'mob' && window.soundManager.playDodge();
-        }
-        // Plain background slash stays lightly jittered near the sprite and does not crowd out icon slots
-        if (type === 'slash') {
-            this.activeVfx.push({
-                type,
-                target,
-                duration,
-                maxDuration: duration,
-                framesRendered: 0,
-                offsetX: Math.round((Math.random() - 0.5) * 20),
-                offsetY: Math.round((Math.random() - 0.5) * 10),
-                scale: 0.96
-            });
-            return;
-        }
-
-        // Deduplicate identical effect icons triggered multiple times in the exact same unrendered burst
-        const samePending = this.activeVfx.find(
-            v => v.target === target && v.type === type && (v.framesRendered || 0) === 0
-        );
-        if (samePending) {
-            samePending.duration = Math.max(samePending.duration, duration);
-            samePending.maxDuration = Math.max(samePending.maxDuration, duration);
-            return;
-        }
-
-        this.activeVfx.push({
-            type,
-            target,
-            duration,
-            maxDuration: duration,
-            framesRendered: 0,
-            offsetX: 0,
-            offsetY: 0,
-            scale: 1
-        });
-
-        // Cap concurrent non-slash VFX per target so rapid 4x combat stays clean and readable
-        const targetIcons = this.activeVfx.filter(v => v.target === target && v.type !== 'slash');
-        if (targetIcons.length > 7) {
-            const oldest = targetIcons.find(v => (v.framesRendered || 0) > 0) || targetIcons[0];
-            const idx = this.activeVfx.indexOf(oldest);
-            if (idx >= 0) this.activeVfx.splice(idx, 1);
-        }
-
-        this.layoutPendingVfxForTarget(target);
-    }
-
-    layoutPendingVfxForTarget(target) {
-        const pending = this.activeVfx.filter(
-            v => v.target === target && v.type !== 'slash' && (v.framesRendered || 0) === 0
-        );
-        if (pending.length === 0) return;
-
-        // Icons from earlier ticks that are still clearly visible on this fighter
-        const existing = this.activeVfx.filter(
-            v => v.target === target && v.type !== 'slash' && (v.framesRendered || 0) > 0 && v.duration > Math.ceil((v.maxDuration || 20) * 0.2)
-        );
-
-        const clampX = (x) => Math.max(-132, Math.min(132, Math.round(x)));
-        const clampY = (y, vfxType) => {
-            const minY = vfxType === 'stun' ? -4 : -13;
-            return Math.max(minY, Math.min(13, Math.round(y)));
-        };
-        const shuffle = (arr) => {
-            const copy = arr.slice();
-            for (let i = copy.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                const tmp = copy[i];
-                copy[i] = copy[j];
-                copy[j] = tmp;
-            }
-            return copy;
-        };
-
-        // Case 1: Single icon on a clear stage -> lively near-center placement
-        if (pending.length === 1 && existing.length === 0) {
-            const v = pending[0];
-            v.offsetX = clampX((Math.random() - 0.5) * 44);
-            v.offsetY = clampY((Math.random() - 0.5) * 10, v.type);
-            v.scale = 1.0;
-            return;
-        }
-
-        // Case 2: Multiple icons applying simultaneously -> semi-random left-to-right spread
-        if (existing.length === 0) {
-            const n = pending.length;
-            let baseSlots;
-            let scale;
-            if (n === 2) {
-                baseSlots = [-74, 74];
-                scale = 0.92;
-            } else if (n === 3) {
-                baseSlots = [-108, 0, 108];
-                scale = 0.86;
-            } else if (n === 4) {
-                baseSlots = [-122, -41, 41, 122];
-                scale = 0.80;
-            } else if (n === 5) {
-                baseSlots = [-128, -64, 0, 64, 128];
-                scale = 0.76;
-            } else {
-                baseSlots = [];
-                for (let i = 0; i < n; i++) {
-                    baseSlots.push(-130 + (260 * i) / Math.max(1, n - 1));
-                }
-                scale = 0.72;
-            }
-
-            const slotSpacing = n > 1 ? Math.abs(baseSlots[1] - baseSlots[0]) : 80;
-            const maxJitterX = Math.min(12, slotSpacing * 0.16);
-            const shuffledSlots = shuffle(baseSlots);
-            const yFlip = Math.random() < 0.5 ? 1 : -1;
-
-            for (let i = 0; i < n; i++) {
-                const v = pending[i];
-                const slotX = shuffledSlots[i];
-                const jitterX = (Math.random() - 0.5) * 2 * maxJitterX;
-                const waveY = ((i % 2 === 0) ? -7 : 7) * yFlip + (Math.random() - 0.5) * 6;
-                v.offsetX = clampX(slotX + jitterX);
-                v.offsetY = clampY(waveY, v.type);
-                v.scale = scale;
-            }
-            return;
-        }
-
-        // Case 3: Previous tick's icons are still animating -> pick farthest open left-to-right lanes
-        const anchors = [-128, -86, -43, 0, 43, 86, 128];
-        const occupied = existing.map(v => ({ x: v.offsetX || 0, y: v.offsetY || 0 }));
-        const totalConcurrent = existing.length + pending.length;
-        const scale = totalConcurrent <= 2 ? 0.92 : (totalConcurrent === 3 ? 0.86 : (totalConcurrent === 4 ? 0.80 : 0.74));
-
-        const order = shuffle(pending);
-        for (const v of order) {
-            let bestAnchor = 0;
-            let bestScore = -Infinity;
-            for (const ax of anchors) {
-                let minDist = Infinity;
-                for (const occ of occupied) {
-                    const d = Math.abs(ax - occ.x);
-                    if (d < minDist) minDist = d;
-                }
-                // Semi-random tie-break so equally open left/right lanes alternate naturally
-                const score = minDist + (Math.random() * 14);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestAnchor = ax;
-                }
-            }
-            const ox = clampX(bestAnchor + (Math.random() - 0.5) * 18);
-            let nearestY = 0;
-            let nearestDist = Infinity;
-            for (const occ of occupied) {
-                const d = Math.abs(ox - occ.x);
-                if (d < nearestDist) {
-                    nearestDist = d;
-                    nearestY = occ.y;
-                }
-            }
-            const baseY = nearestDist < 55 ? (nearestY >= 0 ? -9 : 9) : (Math.random() - 0.5) * 14;
-            const oy = clampY(baseY + (Math.random() - 0.5) * 6, v.type);
-            v.offsetX = ox;
-            v.offsetY = oy;
-            v.scale = scale;
-            occupied.push({ x: ox, y: oy });
-        }
-    }
-
     // =========================================================================
-    // FIGHT ANIMATION (looks only: never touches timing, damage or rolls)
-    // Each fighter plays a short queue of movements, then goes back to idling
+    // THE SHOW (looks and sounds only: never touches damage, rolls or rewards)
+    // A round is settled at once. While that happens every blow is written down as a "beat", and the arena then plays the
+    // beats back in order. A beat's number, health bar, flash, sound and log line all appear on the frame where the weapon lands.
     // =========================================================================
-    static MOVES = { enter: 460, attack: 470, hit: 200, dodge: 300, block: 260, death: 560, leave: 340 };
-
-    animateFighter(side, name) {
-        if (!this.fighters) return;
-        const F = this.fighters[side], now = performance.now();
-        if (name === 'death' || name === 'leave') { F.queue = [{ name, start: now }]; return; }
-        const last = F.queue[F.queue.length - 1];
-        if (last && (last.name === 'death' || last.name === 'leave' || last.name === name && !last.start)) return;
-        // A blow lands as the other side's swing reaches them
-        const other = this.fighters[side === 'mob' ? 'player' : 'mob'].queue.find(m => m.name === 'attack');
-        const wait = name !== 'attack' && other ? 150 / this.speedMultiplier : 0;
-        if (F.queue.length < 3) F.queue.push({ name, start: 0, notBefore: now + wait });
+    static LOOKS = {       // colour of each word, and which matter most when several land together
+        unstoppable: ['y2', 9], dodge: ['c1', 8], block: ['b1', 8], stun: ['y1', 7], poison: ['g1', 6], bleed: ['r1', 5], double: ['y1', 6], oppressive: ['d1', 3], clever: ['p1', 3], chill: ['b1', 2], note: ['y2', 9]
+    };
+    // Everything the bars and badges show, frozen at one moment
+    takeView() {
+        const m = this.mob || {}, p = this.player || {}, st = this.playerCombatStatus || {}, s = this.combatStats || {}, shields = Array.isArray(p.lifeShields) ? [...p.lifeShields] : [];
+        return {
+            mob: { hp: m.currentHp, max: m.maxHp, stun: m.stunnedTicks || 0, bleed: (m.bleedDmgPerTick || 0) > 0 ? Math.max(1, m.bleedStacks || 1) : 0, bleedDpt: m.bleedDmgPerTick || 0, poison: !!(m.poisonedCurrentAttack || (m.poisonRounds || 0) > 0), chill: p.imbuedElement === 'Ice' },
+            player: { hp: this.isDummyCombat ? this.simPlayerHp : p.currentHp, max: p.maxHp, shields, shield: shields.length, stun: st.stunnedTicks || 0, bleed: (st.bleedDmgPerTick || 0) > 0 ? Math.max(1, st.bleedStacks || 1) : 0, bleedDpt: st.bleedDmgPerTick || 0, poison: !!st.poisonedNextAttack, chill: !!st.chilled },
+            dealt: s.playerTotalDmg || 0, bossDown: s.firstBossKillTick === undefined ? null : s.firstBossKillTick, simDead: s.firstSimDeathTick === undefined ? null : s.firstSimDeathTick
+        };
     }
-
-    // Current movement of one fighter: [animation, frame, sideways shift]
-    fighterPose(side, now) {
-        const F = this.fighters[side], hero = side === 'player' || (this.mob && (this.mob.isForsakenHero || this.mob.id === 'forsaken_hero')), idle = Math.floor(now / (hero ? 170 : 210)), away = side === 'mob' ? 1 : -1;
-        while (F.queue.length) {
-            const m = F.queue[0];
-            if (!m.start) { if (now < m.notBefore) break; m.start = now; }
-            const long = CombatEngine.MOVES[m.name] / (m.name === 'death' || m.name === 'leave' ? 1 : this.speedMultiplier), t = (now - m.start) / long;
-            if (t >= 1 && m.name === 'death') return ['death', hero ? 4 : 5, 0];
-            if (t >= 1 && m.name === 'leave') return ['gone', 0, 0];
-            if (t >= 1) { F.queue.shift(); continue; }
-            const name = m.name === 'enter' || m.name === 'leave' ? 'walk' : m.name;
-            const frames = (hero ? HeroSprite : CreatureArt).FRAMES[name], f = name === 'walk' ? Math.floor((now - m.start) / 85) % 4 : Math.min(frames - 1, Math.floor(t * frames));
-            return [name, f, m.name === 'enter' ? Math.round((1 - t) * 58) * away : m.name === 'leave' ? Math.round(t * 80) * away : 0];
+    openScript() { this.flushShow(); this.view = this.takeView(); this.script = []; }
+    beat(kind, side, more = {}) {
+        if (!this.script) return null;
+        this.closeBeat();
+        const b = Object.assign({ kind, side, marks: [], numbers: [], logs: [], sounds: [] }, more);
+        this.script.push(b);
+        return b;
+    }
+    get openBeat() { return this.script ? this.script[this.script.length - 1] || this.beat('note', 'player') : null; }
+    closeBeat() { const b = this.script && this.script[this.script.length - 1]; if (b && !b.view) b.view = this.takeView(); }
+    // A word over a fighter. early: belongs to the wind-up rather than to the blow
+    mark(side, key, text, early = false) {
+        const b = this.openBeat, [color, rank] = CombatEngine.LOOKS[key] || CombatEngine.LOOKS.note;
+        if (!b) return;
+        if (key === 'unstoppable') { b.unstoppable = true; side = b.side; early = true; }
+        const same = b.marks.find(m => m.side === side && m.key === key);
+        if (same) same.text = text; else b.marks.push({ side, key, text, color, rank, early });
+    }
+    // A damage or healing number over a fighter
+    number(side, kind, amount, more = {}) {
+        const b = this.openBeat;
+        if (!b) return;
+        const n = amount < 0.05 ? '0' : _fc(amount), [text, color] = { hit: [`-${n}`, side === 'mob' ? 'w' : 'r1'], crit: [`-${n}!`, side === 'mob' ? 'y2' : 'r1'], bleed: [`🩸-${n}`, 'r1'], shield: [more.broken ? '🔮SHIELD BROKEN!' : `🔮-${n}`, 'p1'], heal: [`+${n}`, 'g1'], zap: [`⚡-${n}`, 'y1'], reflect: [`🛡-${n}`, 's1'] }[kind];
+        b.numbers.push(Object.assign({ side, kind, text, color, big: kind === 'crit' }, more));
+        if (kind === 'crit') { b.crit = true; b.marks.push({ side, key: 'crit', text: '💥CRITICAL!', color: 'y3', rank: 10 }); }
+    }
+    sound(name, ...args) {
+        const b = this.script && this.openBeat;
+        if (b) b.sounds.push([name, args]); else if (typeof window !== 'undefined' && window.soundManager) window.soundManager[name](...args);
+    }
+    // Something to do once the fighters have finished moving (closing the window after a defeat or an escape)
+    afterShow(ms, fn) {
+        if (typeof document === 'undefined' || typeof setTimeout === 'undefined') return fn();
+        if (this.script) this.after = { ms, fn }; else setTimeout(fn, ms);
+    }
+    // Spreads the round's beats over the time until the next round
+    playScript(volley = 0) {
+        this.closeBeat();
+        const beats = this.script || [], after = this.after;
+        this.script = null; this.after = null;
+        const live = this.stage && typeof requestAnimationFrame !== 'undefined' && !document.hidden, now = typeof performance !== 'undefined' ? performance.now() : 0;
+        if (!live) { this.show = beats; this.flushShow(); if (after) setTimeout(after.fn, after.ms); return; }
+        const T = this.tickIntervalMs, turns = beats.filter(b => b.kind === 'strike' || b.kind === 'skip').length, slot = T * 0.7 / Math.max(2, turns);
+        let last = now, k = 0;
+        for (const b of beats) {
+            let at;
+            if (b.kind === 'strike' || b.kind === 'skip') {
+                at = now + T * 0.13 + slot * (k++ + 0.55); b.slot = slot;
+                b.release = at - (this.stage.ranged(b.side, b.ranged) ? Math.min(170, slot * 0.4) : 0);
+                b.start = Math.max(now, b.release - Math.min(210, slot * 0.52));
+            } else if (b.kind === 'bleed') at = now + T * 0.05;
+            else if (b.kind === 'regen') at = Math.max(last + slot * 0.3, now + T * 0.86);
+            else if (b.kind === 'death') at = last + Math.min(150, slot * 0.35);
+            else if (b.kind === 'leave') at = last + (last > now ? Math.min(260, slot * 0.7) : 0);
+            else at = last + Math.min(120, slot * 0.3);
+            b.at = last = Math.max(at, last);
         }
-        if (side === 'player' && this.combatFinished && this.mob && this.mob.currentHp <= 0) return ['cheer', Math.floor(now / 260) % 2, 0];
-        return ['idle', idle % (hero ? 8 : 4), 0];
+        this.show = beats;
+        this.stage.round(now, T, this.speedMultiplier, beats, volley);
+        if (after) setTimeout(after.fn, after.ms + last - now);
     }
-
-    // One 144 x 64 picture per fighter, enlarged in a single step so all pixels match
-    setUpStage(holder) {
-        holder.innerHTML = '';
-        const canvas = document.createElement('canvas'), small = document.createElement('canvas');
-        canvas.width = SCENE.W * 5; canvas.height = SCENE.H * 5;
-        small.width = SCENE.W; small.height = SCENE.H;
-        holder.appendChild(canvas);
-        return { canvas, ctx: canvas.getContext('2d'), small, g: small.getContext('2d') };
-    }
-
-    renderMobVisual() {
-        if (!this.mobVisual || typeof document === 'undefined' || typeof BattleScene === 'undefined') return;
-        this.mobStage = this.setUpStage(this.mobVisual);
-    }
-
-    renderPlayerVisual() {
-        if (!this.playerVisual || typeof document === 'undefined' || typeof BattleScene === 'undefined') return;
-        this.playerStage = this.setUpStage(this.playerVisual);
-        const enter = () => ({ queue: [{ name: 'enter', start: performance.now() }] });
-        this.fighters = { player: enter(), mob: enter() };
-    }
-
-    drawStage(side, now) {
-        const stage = side === 'mob' ? this.mobStage : this.playerStage, mob = this.mob;
-        if (!stage || !stage.g || !mob || !this.player || !this.fighters) return;
-        const g = stage.g, [anim, f, x] = this.fighterPose(side, now), tick = this.combatAnimTick;
-        BattleBackdrop.draw(g, mob.bossBiome || mob.biome || 'Plains', !!mob.isBoss, side === 'mob' ? 'right' : 'left');
-        if (side === 'mob') {
-            if (anim !== 'gone') BattleScene.mob(g, mob, anim, f, x, tick);
-            if (anim !== 'death') CombatVFXRenderer.drawStatus(g, {
-                stunned: (mob.stunnedTicks || 0) > 0,
-                bleedStacks: (mob.bleedDmgPerTick || 0) > 0 ? Math.max(1, mob.bleedStacks || 1) : 0,
-                poisoned: Boolean(mob.poisonedCurrentAttack || (mob.poisonRounds || 0) > 0),
-                chilled: Boolean(this.player.imbuedElement === 'Ice')
-            }, 'mob', tick, 12);
-        } else {
-            const st = this.playerCombatStatus || {};
-            if (anim !== 'gone') BattleScene.hero(g, this.player, anim, f, x, x < 0 && this.combatFinished);
-            if (anim !== 'death' && anim !== 'gone') CombatVFXRenderer.drawStatus(g, {
-                stunned: (st.stunnedTicks || 0) > 0,
-                bleedStacks: (st.bleedDmgPerTick || 0) > 0 ? Math.max(1, st.bleedStacks || 1) : 0,
-                poisoned: Boolean(st.poisonedNextAttack),
-                chilled: Boolean(st.chilled)
-            }, 'player', tick, 18);
+    // Called on every drawn frame, before drawing it
+    stepShow(now) {
+        for (const b of this.show) if (b.kind === 'strike' && !b.wound && now >= b.start) {
+            b.wound = true; this.stage.windUp(b, now);
         }
+        for (const b of this.show) if (b.kind === 'strike' && !b.loosed && now >= b.release - (b.release < b.at ? 0 : Math.min(70, (b.release - b.start) * 0.4))) {
+            b.loosed = true; this.playSounds([['playAttack', [b.style]]]);
+            if (b.release < b.at) { this.stage.late(b, now, 'release'); this.stage.release(b, now); }
+        }
+        while (this.show.length && now >= this.show[0].at) {
+            const b = this.show.shift(), late = now - b.at;
+            if (b.kind === 'strike') {
+                this.stage.late(b, now);
+                // After a stutter the blows still to come keep their distance instead of landing on one frame
+                if (late > 20) for (const n of this.show) { for (const k of ['at', 'release', 'start']) if (n[k] !== undefined) n[k] += late; this.stage.delay(n, late); }
+            }
+            this.playBeat(b, now);
+        }
+    }
+    playSounds(list) { const sm = typeof window !== 'undefined' && window.soundManager; if (sm) for (const [name, args] of list) if (typeof sm[name] === 'function') sm[name](...args); }
+    playBeat(b, now, quiet = false) {
+        this.view = this.show.length ? b.view : null;
+        for (const [html, cat] of b.logs) this.writeLog(html, cat);
+        if (!quiet) this.playSounds(b.sounds);
+        if (this.stage && now !== undefined) this.stage.impact(b, now);
+        if (b.status) this.writeStatus(...b.status);
+        if (b.reveal) b.reveal();
+        this.paintVitals(!this.show.length);
+    }
+    // Shows everything still waiting at once: used when the player leaves early or the page was hidden
+    flushShow() {
+        const now = typeof performance !== 'undefined' ? performance.now() : 0, quiet = this.show.length > 1;
+        while (this.show.length) { const b = this.show.shift(); if (this.stage && b.kind === 'strike') this.stage.late(b, now); this.playBeat(b, this.stage ? now : undefined, quiet); }
+        this.view = null;
     }
 
     startCombatAnimation() {
         this.stopCombatAnimation();
-        if (typeof requestAnimationFrame === 'undefined') return;
+        if (typeof requestAnimationFrame === 'undefined' || !this.stage) return;
         const animate = () => {
-            this.combatAnimTick++;
             const now = performance.now();
-            this.drawStage('mob', now);
-            this.drawStage('player', now);
-            for (let i = this.activeVfx.length - 1; i >= 0; i--) {
-                const vfx = this.activeVfx[i], stage = vfx.target === 'mob' ? this.mobStage : this.playerStage;
-                if (stage && stage.g) CombatVFXRenderer.drawVfx(stage.g, vfx, 1 - (vfx.duration / vfx.maxDuration));
-                vfx.framesRendered = (vfx.framesRendered || 0) + 1;
-                vfx.duration--;
-                if (vfx.duration <= 0) this.activeVfx.splice(i, 1);
-            }
-            for (const s of [this.mobStage, this.playerStage]) if (s && s.ctx) blitPixels(s.ctx, s.small, 0, 0, s.canvas.width, s.canvas.height);
-
-            if (this.isCombatActive || (this.modal && this.modal.classList.contains('active'))) {
-                this.animFrameId = requestAnimationFrame(animate);
-            }
+            this.stepShow(now);
+            this.stage.draw(now, this.view || this.takeView());
+            if (this.isCombatActive || (this.modal && this.modal.classList.contains('active'))) this.animFrameId = requestAnimationFrame(animate);
         };
         this.animFrameId = requestAnimationFrame(animate);
     }
+    // Plays what has just been written down on this very frame, without a new round
+    playNow() { this.closeBeat(); this.show = this.script || []; this.script = null; this.flushShow(); }
 
     stopCombatAnimation() {
         if (this.animFrameId && typeof cancelAnimationFrame !== 'undefined') {
@@ -935,6 +779,13 @@ class CombatEngine {
 
     combatTick(rng = Math.random) {
         if (!this.isCombatActive) return;
+        this.openScript();
+        const volley = this.rangedVolleyActive && !this.fleeQueued ? (this.rangedVolleyTickIndex || 0) + 1 : 0;
+        try { this.settleRound(rng); } finally { this.playScript(volley); }
+        if (this.isCombatActive) this.writeStatus(`${this.isDummyCombat ? '🎯 Dummy Tick' : '⚔️ Round'} ${this.tickCount}`, 'ready');
+    }
+
+    settleRound(rng = Math.random) {
 
         // If player queued a flee before the first attack, resolve it now!
         if (this.fleeQueued) {
@@ -1000,6 +851,8 @@ class CombatEngine {
                             this.combatStats.earthRegenTicks += 1;
                             this.combatStats.earthRegenHealed = _r1(this.combatStats.earthRegenHealed + healed);
                         }
+                        this.beat('regen', 'player');
+                        this.number('player', 'heal', healed);
                         this.addLog(`🪨 <strong>Earth Mend:</strong> Regenerated +${_f1(healed)} Simulated HP.`, 'heal');
                     }
                 }
@@ -1010,13 +863,13 @@ class CombatEngine {
                         this.combatStats.earthRegenTicks += 1;
                         this.combatStats.earthRegenHealed = _r1(this.combatStats.earthRegenHealed + healed);
                     }
+                    this.beat('regen', 'player');
+                    this.number('player', 'heal', healed);
                     this.addLog(`🪨 <strong>Earth Mend:</strong> Regenerated +${_f1(healed)} HP.`, 'heal');
                 }
             }
         }
 
-        this.updateCombatVitalsUI();
-        this.updateTurnStatus(`${this.isDummyCombat ? '🎯 Dummy Tick' : '⚔️ Round'} ${this.tickCount}`, 'ready');
     }
 
     checkDummyBossKillThreshold() {
@@ -1034,13 +887,13 @@ class CombatEngine {
                 const survivalNote = this.combatStats.firstSimDeathTick === null
                     ? `with <strong>${_f1(this.simPlayerHp)} / ${_f1(this.player.maxHp)} Sim HP</strong> remaining!`
                     : `(after Simulated Death on Tick ${this.combatStats.firstSimDeathTick})`;
-                this.spawnFloatingText(this.mobFloatingLayer, `🏆 BOSS SLAIN (TICK ${this.tickCount})!`, 'dmg-crit');
+                this.mark('mob', 'note', `🏆BOSS SLAIN!`);
                 this.addLog(
                     `🏆 <strong>${bossLabel} Would Have Died on Tick ${this.tickCount}!</strong> You dealt <strong>${_f1(totalDealt)} / ${_f1(bossMaxHp)} HP</strong> ${survivalNote} (Dummy has ∞ HP — combat continues!)`,
                     'victory'
                 );
             } else {
-                this.spawnFloatingText(this.mobFloatingLayer, `🏆 ${newKills}× BOSS HP!`, 'dmg-crit');
+                this.mark('mob', 'note', `🏆${newKills}×BOSS HP!`);
                 this.addLog(
                     `🏆 <strong>${newKills}× ${bossLabel} HP Dealt on Tick ${this.tickCount}!</strong> Total damage: <strong>${_f1(totalDealt)}</strong> (${newKills}× ${_f1(bossMaxHp)} Boss HP).`,
                     'victory'
@@ -1055,6 +908,7 @@ class CombatEngine {
 
         // Stacking Bleed DoT (Ticks existing Bleed stacks before the current tick's strike adds new stacks!)
         if (this.mob.bleedDmgPerTick > 0) {
+            this.beat('bleed', 'mob');
             const bleedDealt = this.mob.takeDamage(this.mob.bleedDmgPerTick);
             if (s) {
                 s.bleedTicks += 1;
@@ -1066,8 +920,8 @@ class CombatEngine {
                 if (this.mob.bleedDmgPerTick > s.peakBleedDpt) s.peakBleedDpt = _r1(this.mob.bleedDmgPerTick);
                 if (bleedDealt > s.playerMaxTotalHit) s.playerMaxTotalHit = bleedDealt;
             }
-            this.addVfx('bleed', 'mob', 22);
-            this.spawnFloatingText(this.mobFloatingLayer, `🩸 -${_fc(bleedDealt)}`, 'dmg-crit');
+            this.number('mob', 'bleed', bleedDealt);
+            this.sound('playBleed');
             this.addLog(
                 `🩸 <strong>Bleed (${this.mob.bleedStacks || 1}x):</strong> ${this.mob.name} suffers <span class="dmg-player">${_f1(bleedDealt)}</span> bleed dmg.`,
                 'player'
@@ -1080,6 +934,8 @@ class CombatEngine {
         if (!this.player || !this.playerCombatStatus) return;
         const bleedDpt = _r1(this.playerCombatStatus.bleedDmgPerTick || 0);
         if (bleedDpt <= 0) return;
+        this.beat('bleed', 'player');
+        this.sound('playBleed');
 
         const s = this.combatStats;
         // Life Shield absorbs bleed DoT damage first if active
@@ -1093,8 +949,7 @@ class CombatEngine {
                     s.playerLifeShieldAbsorbed = _r1(s.playerLifeShieldAbsorbed + shieldRes.damageToShield);
                     s.playerLifeShieldOverdmgIgnored = _r1(s.playerLifeShieldOverdmgIgnored + (shieldRes.excessIgnored || 0));
                 }
-                this.addVfx('bleed', 'player', 22);
-                this.spawnFloatingText(this.playerFloatingLayer, `🩸 -${_fc(shieldRes.damageToShield)} Shield`, 'dmg-mob-hit');
+                this.number('player', 'shield', shieldRes.damageToShield, { broken: shieldRes.shieldBroken });
                 this.addLog(
                     `🩸 <strong>Bleeding (${this.playerCombatStatus.bleedStacks || 1}×):</strong> Life Shield absorbed ${_f1(shieldRes.damageToShield)} bleed dmg${shieldRes.shieldBroken ? ' (Shield shattered!)' : ''}.`,
                     'mob'
@@ -1112,7 +967,7 @@ class CombatEngine {
                     s.simDeaths += 1;
                     if (s.firstSimDeathTick === null) s.firstSimDeathTick = this.tickCount;
                 }
-                this.spawnFloatingText(this.playerFloatingLayer, `💀 SIM DEATH!`, 'dmg-mob-hit');
+                this.mark('player', 'note', '💀SIM DEATH!');
                 this.addLog(`💀 <strong>Simulated Death on Tick ${this.tickCount}!</strong> Bled out to 0.0 Simulated HP.`, 'mob');
             }
         } else {
@@ -1124,9 +979,7 @@ class CombatEngine {
             s.mobBleedTotalDmg = _r1((s.mobBleedTotalDmg || 0) + dealt);
             s.mobTotalDmgThrough = _r1(s.mobTotalDmgThrough + dealt);
         }
-        this.flashCard(this.playerCard, 'damage');
-        this.addVfx('bleed', 'player', 22);
-        this.spawnFloatingText(this.playerFloatingLayer, `🩸 -${_fc(dealt)}`, 'dmg-mob-hit');
+        this.number('player', 'bleed', dealt);
         this.addLog(
             `🩸 <strong>Bleeding (${this.playerCombatStatus.bleedStacks || 1}×):</strong> You suffer <span class="dmg-mob">${_f1(dealt)}</span> bleed dmg.`,
             'mob'
@@ -1144,10 +997,10 @@ class CombatEngine {
                     : _r1(((this.player.minAtk || 0) + (this.player.maxAtk || 0)) / 2);
                 this.combatStats.playerStunDmgLostEst = _r1((this.combatStats.playerStunDmgLostEst || 0) + estLost);
             }
-            this.showAttributeProc('stun', '💫 STUNNED!', 'player');
-            this.addVfx('stun', 'player', 26);
+            this.beat('skip', 'player');
+            this.mark('player', 'stun', '💫MISSES TURN');
+            this.sound('playStun');
             this.addLog(`💫 <strong>You are stunned</strong> and skip your attack!`, 'mob');
-            this.updatePlayerStatusIndicators();
             return;
         }
         const w = this.player.weapon;
@@ -1185,9 +1038,8 @@ class CombatEngine {
     }
 
     executeSingleWeaponStrike(w, isRangedVolley = false, isSecondaryHand = false, customLabel = null, rng = Math.random, isDoubleStrike = false) {
-        this.animateFighter('player', 'attack');
-        if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playAttack(GearArt.style(w && (w.item || w.weapon || w)));
         const activeW = w || this.player.weapon;
+        this.beat('strike', 'player', { ranged: isRangedVolley, style: typeof GearArt !== 'undefined' ? GearArt.style(activeW && (activeW.item || activeW.weapon || activeW)) : 'swing' });
         const s = this.combatStats;
         const isDouble = Boolean(isDoubleStrike || (customLabel && customLabel.includes('Double')));
         const isCrit = rng() < this.player.critChance;
@@ -1227,13 +1079,11 @@ class CombatEngine {
                 s.mobPoisonPlayerAtksWeakened = (s.mobPoisonPlayerAtksWeakened || 0) + 1;
                 s.mobPoisonPlayerDmgLost = _r1((s.mobPoisonPlayerDmgLost || 0) + Math.max(0, _r1(beforePoison - rawDmg)));
             }
-            this.showAttributeProc('poison', '☠️ POISON (-50%)', 'player');
-            this.addVfx('poison', 'player', 26);
+            this.mark('player', 'poison', '☠WEAK -50%', true);
             this.addLog(
                 `☠️ <strong>Poisoned!</strong> Your attack damage was halved from ${_f1(beforePoison)} to ${_f1(rawDmg)} (-50%)!`,
                 'mob'
             );
-            this.updatePlayerStatusIndicators();
         }
 
         if (s) {
@@ -1254,8 +1104,8 @@ class CombatEngine {
                 s.enemyDodgedDmg = _r1(s.enemyDodgedDmg + actualDodgeNeg);
             }
             rawDmg = Math.max(0, _r1(rawDmg - neg));
-            this.addVfx('dodge', 'mob', 24);
-            this.showAttributeProc('dodge', '💨 DODGE!', 'mob');
+            this.mark('mob', 'dodge', rawDmg === 0 ? '💨DODGED!' : '💨HALF DODGE');
+            this.sound('playDodge');
             if (rawDmg === 0) {
                 this.addLog(`💨 ${this.mob.name} dodged your attack (-${_f1(actualDodgeNeg)} dmg)!`, 'dodge');
                 return;
@@ -1272,8 +1122,8 @@ class CombatEngine {
                 s.enemyBlockedDmg = _r1(s.enemyBlockedDmg + actualBlockNeg);
             }
             rawDmg = Math.max(0, _r1(rawDmg - actualBlockNeg));
-            this.addVfx('block', 'mob', 24);
-            this.showAttributeProc('block', '🛡️ BLOCK!', 'mob');
+            this.mark('mob', 'block', `🛡BLOCK -${_fc(actualBlockNeg)}`);
+            this.sound('playBlock');
             if (rawDmg === 0) {
                 this.addLog(`🛡️ ${this.mob.name} blocked your attack (-${_f1(actualBlockNeg)} dmg)!`, 'dodge');
                 return;
@@ -1288,8 +1138,8 @@ class CombatEngine {
         const unstoppableProc = unstoppableLvl > 0 && (rng() < Math.min(1.0, unstoppableLvl * 0.025));
         if (unstoppableProc) {
             if (s) s.unstoppableProcs += 1;
-            this.showAttributeProc('unstoppable', '☄️ UNSTOPPABLE!', 'mob');
-            this.addVfx('unstoppable', 'mob', 28);
+            this.mark('player', 'unstoppable', '☄UNSTOPPABLE!');
+            this.sound('playHeavyStrike');
         }
 
         const oppressiveLvl = typeof this.player.getAttackBonusLevel === 'function'
@@ -1316,12 +1166,10 @@ class CombatEngine {
         const isMagicWeapon = !!(activeW && activeW.damageType === 'magical');
         if (!isMagicWeapon && oppressiveLvl > 0) {
             const pct = _r1(ArmorSystem.getArmorIgnorePctForBonusLevel(oppressiveLvl) * 100);
-            this.showAttributeProc('oppressive', `🔨 -${pct}% Arm`, 'mob');
-            this.addVfx('oppressive', 'mob', 24);
+            this.mark('mob', 'oppressive', `🔨ARMOR -${pct}%`);
         } else if (isMagicWeapon && cleverLvl > 0) {
             const pct = _r1(ArmorSystem.getArmorIgnorePctForBonusLevel(cleverLvl) * 100);
-            this.showAttributeProc('clever', `✨ -${pct}% M.Arm`, 'mob');
-            this.addVfx('clever', 'mob', 24);
+            this.mark('mob', 'clever', `✨M.ARMOR -${pct}%`);
         }
         const mobBiome = (this.mob && this.mob.biome) ? this.mob.biome : 'Plains';
         const mobPhysK = typeof ArmorSystem.getEnemyArmorK === 'function'
@@ -1430,24 +1278,19 @@ class CombatEngine {
             else s.playerPhysicalDmgDealt = _r1(s.playerPhysicalDmgDealt + dealt);
         }
 
-        this.flashCard(this.mobCard, 'damage');
-        this.addVfx(isCrit ? 'crit' : 'slash', 'mob', isCrit ? 26 : 18);
+        this.number('mob', isCrit ? 'crit' : 'hit', dealt);
 
         const prefix = customLabel ? `${customLabel}: ` : '';
         const dmgTypeTag = isMagicWeapon ? 'magic dmg' : 'phys dmg';
         const unstopNote = unstoppableProc ? ` <span style="color:#ffd042;">[🔥 UNSTOPPABLE!]</span>` : '';
         if (isDouble) {
-            this.showAttributeProc('double', '⚡ DOUBLE!', 'player');
-            this.addVfx('double', 'player', 24);
+            this.mark('player', 'double', '⚡DOUBLE!', true);
         }
         if (isCrit) {
-            if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playCrit();
-            this.showAttributeProc('crit', '💥 CRIT!', 'mob');
-            this.spawnFloatingText(this.mobFloatingLayer, `💥 -${_fc(dealt)}`, 'dmg-crit');
+            this.sound('playCrit');
             this.addLog(`${prefix}💥 <strong>CRIT!</strong> Dealt <span class="dmg-player">${_fc(dealt)}</span> ${dmgTypeTag} to ${this.mob.name}${strikeNegatedNote}.${unstopNote}`, 'player');
         } else {
-            if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playHit();
-            this.spawnFloatingText(this.mobFloatingLayer, `-${_fc(dealt)}`, 'dmg-normal');
+            this.sound('playHit');
             this.addLog(`${prefix}${activeW.icon || '👊'} Hit ${this.mob.name} for <span class="dmg-player">${_fc(dealt)}</span> ${dmgTypeTag}${strikeNegatedNote}.${unstopNote}`, 'player');
         }
         this.checkDummyBossKillThreshold();
@@ -1471,6 +1314,7 @@ class CombatEngine {
                             s.lifeStealProcs += 1;
                             s.lifeStealHealed = _r1(s.lifeStealHealed + stolen);
                         }
+                        this.number('player', 'heal', stolen);
                         this.addLog(`🩸 <strong>Life Steal:</strong> Drained +${_f1(stolen)} Simulated HP.`, 'heal');
                     }
                 }
@@ -1481,6 +1325,7 @@ class CombatEngine {
                         s.lifeStealProcs += 1;
                         s.lifeStealHealed = _r1(s.lifeStealHealed + stolen);
                     }
+                    this.number('player', 'heal', stolen);
                     this.addLog(`🩸 <strong>Life Steal:</strong> Drained +${_f1(stolen)} HP.`, 'heal');
                 }
             }
@@ -1488,6 +1333,7 @@ class CombatEngine {
 
         // Lightning Elemental Imbue: 20% chance for +50% chain strike
         if (this.player.imbuedElement === 'Lightning' && this.mob.isAlive() && rng() < 0.20) {
+            this.beat('arc', 'player');
             const zap = this.mob.takeDamage(Math.max(0.1, _r1(dealt * 0.5)));
             totalStrikeEventDmg = _r1(totalStrikeEventDmg + zap);
             if (s) {
@@ -1497,7 +1343,8 @@ class CombatEngine {
                 s.playerMagicDmgDealt = _r1(s.playerMagicDmgDealt + zap);
                 if (totalStrikeEventDmg > s.playerMaxTotalHit) s.playerMaxTotalHit = totalStrikeEventDmg;
             }
-            this.spawnFloatingText(this.mobFloatingLayer, `⚡ -${_fc(zap)}`, 'dmg-crit');
+            this.number('mob', 'zap', zap);
+            this.sound('playZap');
             this.addLog(`⚡ <strong>Lightning Arc!</strong> Struck ${this.mob.name} for <span class="dmg-player">${_f1(zap)}</span> bonus magic dmg!`, 'player');
             this.checkDummyBossKillThreshold();
         }
@@ -1516,8 +1363,8 @@ class CombatEngine {
             if (s) {
                 s.stunProcs += 1;
             }
-            this.showAttributeProc('stun', '💫 STUNNED!', 'mob');
-            this.addVfx('stun', 'mob', 28);
+            this.mark('mob', 'stun', '💫STUNNED!');
+            this.sound('playStun');
             this.addLog(`💫 <strong>Stunned!</strong> ${this.mob.name} will fail to attack next tick!`, 'player');
         }
 
@@ -1537,8 +1384,7 @@ class CombatEngine {
                 if (this.mob.bleedStacks > s.maxBleedStacks) s.maxBleedStacks = this.mob.bleedStacks;
                 if (this.mob.bleedDmgPerTick > s.peakBleedDpt) s.peakBleedDpt = _r1(this.mob.bleedDmgPerTick);
             }
-            this.showAttributeProc('bleed', `🩸 Bleed +${_fc(bleedAdd)}/t`, 'mob');
-            this.addVfx('bleed', 'mob', 26);
+            this.mark('mob', 'bleed', `BLEED +${_fc(bleedAdd)}`);
             this.addLog(
                 `🩸 <strong>Bleed Applied!</strong> +${_fc(bleedAdd)} dmg/tick (Total: ${_fc(this.mob.bleedDmgPerTick)}/tick, ${this.mob.bleedStacks}x).`,
                 'player'
@@ -1556,15 +1402,13 @@ class CombatEngine {
             if (s) {
                 s.poisonProcs += 1;
             }
-            this.showAttributeProc('poison', '☠️ POISON (-50%)', 'mob');
-            this.addVfx('poison', 'mob', 28);
+            this.mark('mob', 'poison', '☠POISONED!');
             this.addLog(
                 `☠️ <strong>Poisoned!</strong> ${this.mob.name}'s current attack damage is halved (-50%)!`,
                 'player'
             );
         }
 
-        this.updateMobStatusIndicators();
     }
 
     executeMobAttack(rng = Math.random) {
@@ -1586,10 +1430,10 @@ class CombatEngine {
             }
             this.mob.poisonedCurrentAttack = false;
             this.mob.poisonRounds = 0;
-            this.showAttributeProc('stun', '💫 STUNNED!', 'mob');
-            this.addVfx('stun', 'mob', 26);
+            this.beat('skip', 'mob');
+            this.mark('mob', 'stun', '💫MISSES TURN');
+            this.sound('playStun');
             this.addLog(`💫 <strong>${this.mob.name}</strong> is stunned and fails to attack!`, 'dodge');
-            this.updateMobStatusIndicators();
             return;
         }
 
@@ -1602,8 +1446,6 @@ class CombatEngine {
             if (s) s.mobDoubleEligible = (s.mobDoubleEligible || 0) + 1;
             if (rng() < mobDoubleChance) {
                 if (s) s.mobDoubleProcs = (s.mobDoubleProcs || 0) + 1;
-                this.showAttributeProc('double', '⚡ DOUBLE!', 'mob');
-                this.addVfx('double', 'mob', 24);
                 this.addLog(`⚡ <strong>${this.mob.name} Double Strike!</strong> Attacks a second time!`, 'mob');
                 this.executeSingleMobStrike(rng, true, null);
             }
@@ -1621,7 +1463,8 @@ class CombatEngine {
     }
 
     executeSingleMobStrike(rng = Math.random, isDoubleStrike = false, strikeOverride = null) {
-        this.animateFighter('mob', 'attack');
+        this.beat('strike', 'mob', { style: this.stage && this.stage.ranged('mob') ? 'cast' : 'swing' });
+        if (isDoubleStrike) this.mark('mob', 'double', '⚡DOUBLE!', true);
         const s = this.combatStats;
         const isEnemyCrit = (this.mob.critChance > 0) && (rng() < this.mob.critChance);
         const isPoisonHalved = Boolean(this.mob.poisonedCurrentAttack || this.mob.poisonRounds > 0);
@@ -1658,13 +1501,11 @@ class CombatEngine {
                 s.poisonEnemyAttacksWeakened += 1;
                 s.poisonEnemyDmgPrevented = _r1(s.poisonEnemyDmgPrevented + poisonSaved);
             }
-            this.showAttributeProc('poison', '☠️ POISON (-50%)', 'mob');
-            this.addVfx('poison', 'mob', 26);
+            this.mark('mob', 'poison', '☠WEAK -50%', true);
             this.addLog(
                 `☠️ <strong>Poison Weakening!</strong> Halved ${this.mob.name}'s attack from ${_f1(beforePoison)} to ${_f1(rawDmg)} (-${_f1(poisonSaved)} dmg)!`,
                 'dodge'
             );
-            this.updateMobStatusIndicators();
         }
 
         // Ice Elemental Imbue: chills enemy for -15% damage
@@ -1675,8 +1516,7 @@ class CombatEngine {
                 s.iceChillProcs += 1;
                 s.iceChillDmgPrevented = _r1(s.iceChillDmgPrevented + Math.max(0, _r1(beforeIce - rawDmg)));
             }
-            this.showAttributeProc('chill', '❄️ CHILLED (-15%)', 'mob');
-            this.addVfx('chill', 'mob', 24);
+            this.mark('mob', 'chill', '❄CHILLED -15%', true);
         }
 
         if (s) {
@@ -1697,10 +1537,9 @@ class CombatEngine {
                 s.playerDodgedDmg = _r1(s.playerDodgedDmg + actualDodgeNeg);
             }
             rawDmg = Math.max(0, _r1(rawDmg - negated));
-            this.addVfx('dodge', 'player', 24);
-            this.showAttributeProc('dodge', '💨 DODGE!', 'player');
+            this.mark('player', 'dodge', rawDmg === 0 ? '💨DODGED!' : '💨HALF DODGE');
+            this.sound('playDodge');
             if (rawDmg === 0) {
-                if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playDodge();
                 this.addLog(`💨 <strong>Dodged!</strong> Negated ${_f1(actualDodgeNeg)} dmg (0.0 taken).`, 'dodge');
                 return;
             } else {
@@ -1723,8 +1562,8 @@ class CombatEngine {
                 s.playerBlockedDmg = _r1(s.playerBlockedDmg + actualShieldNeg);
             }
             rawDmg = Math.max(0, _r1(rawDmg - actualShieldNeg));
-            this.addVfx('block', 'player', 24);
-            this.showAttributeProc('block', `🛡️ BLOCK -${_fc(actualShieldNeg)}`, 'player');
+            this.mark('player', 'block', `🛡BLOCK -${_fc(actualShieldNeg)}`);
+            this.sound('playBlock');
             const pctLabel = blockCalc.pct > 0 ? ` (${Math.round(blockCalc.pct * 100)}% + ${_f1(blockCalc.flatNegated)} flat)` : '';
             this.addLog(`🛡️ <strong>Shield Block!</strong> Negated ${_f1(actualShieldNeg)} dmg${pctLabel}.`, 'dodge');
 
@@ -1746,7 +1585,7 @@ class CombatEngine {
                     s.playerPhysicalDmgDealt = _r1(s.playerPhysicalDmgDealt + dealtReflect);
                     if (dealtReflect > s.playerMaxTotalHit) s.playerMaxTotalHit = dealtReflect;
                 }
-                this.spawnFloatingText(this.mobFloatingLayer, `🛡️⚡ -${_fc(dealtReflect)}`, 'dmg-crit');
+                this.number('mob', 'reflect', dealtReflect);
                 this.addLog(`🛡️ <strong>Brutal Shield!</strong> Reflected <span class="dmg-player">${_f1(dealtReflect)}</span> dmg to ${this.mob.name}!`, 'player');
                 this.checkDummyBossKillThreshold();
                 if (!this.mob.isAlive()) return;
@@ -1766,15 +1605,10 @@ class CombatEngine {
                     s.playerLifeShieldAbsorbed = _r1(s.playerLifeShieldAbsorbed + shieldRes.damageToShield);
                     s.playerLifeShieldOverdmgIgnored = _r1(s.playerLifeShieldOverdmgIgnored + (shieldRes.excessIgnored || 0));
                 }
-                this.updateCombatVitalsUI();
-                if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playHit();
-                this.flashCard(this.playerCard, 'damage');
-                this.addVfx(isEnemyCrit ? 'crit' : 'slash', 'player', isEnemyCrit ? 26 : 18);
-                if (isEnemyCrit) {
-                    this.showAttributeProc('crit', '💥 CRIT!', 'player');
-                }
+                this.sound(shieldRes.shieldBroken ? 'playShatter' : 'playShield');
+                if (isEnemyCrit) { this.openBeat.crit = true; this.mark('player', 'crit', '💥CRITICAL!'); }
+                this.number('player', 'shield', shieldRes.damageToShield, { broken: shieldRes.shieldBroken });
                 if (shieldRes.shieldBroken) {
-                    this.spawnFloatingText(this.playerFloatingLayer, `🔮 SHIELD BROKEN!`, 'dmg-dodge');
                     const excessNote = shieldRes.excessIgnored > 0 ? ` (${_f1(shieldRes.excessIgnored)} over-damage ignored!)` : '';
                     const remNote = shieldRes.remainingShieldCount > 0 ? ` [${shieldRes.remainingShieldCount} shield left: ${_f1(shieldRes.remainingShieldHp)} HP]` : '';
                     this.addLog(
@@ -1782,7 +1616,6 @@ class CombatEngine {
                         'dodge'
                     );
                 } else {
-                    this.spawnFloatingText(this.playerFloatingLayer, `🔮 -${_fc(shieldRes.damageToShield)} Shield`, 'dmg-dodge');
                     this.addLog(
                         `🔮 <strong>Life Shield</strong> absorbed ${_f1(shieldRes.damageToShield)} un-negated dmg (${_f1(shieldRes.remainingShieldHp)} Shield left).`,
                         'dodge'
@@ -1806,23 +1639,21 @@ class CombatEngine {
             effectiveArmorVal = 0;
             mobUnstopTriggered = true;
             if (s) s.mobUnstoppableProcs = (s.mobUnstoppableProcs || 0) + 1;
-            this.showAttributeProc('unstoppable', '☄️ UNSTOPPABLE!', 'player');
-            this.addVfx('unstoppable', 'player', 28);
+            this.mark('mob', 'unstoppable', '☄UNSTOPPABLE!');
+            this.sound('playHeavyStrike');
             mobPenNote = ' [☄️ Unstoppable: Armor Ignored]';
             this.addLog(`☄️ <strong>${this.mob.name} Unstoppable!</strong> Completely ignored your ${isMagicAtk ? 'Magic Armor' : 'Armor'}!`, 'mob');
         } else if (!isMagicAtk && (this.mob.attrOppressivePct || 0) > 0 && baseArmorVal > 0) {
             const penPct = Math.min(0.95, this.mob.attrOppressivePct);
             effectiveArmorVal = _r1(baseArmorVal * (1 - penPct));
             mobOppTriggered = true;
-            this.showAttributeProc('oppressive', `🔨 -${Math.round(penPct * 100)}% Arm`, 'player');
-            this.addVfx('oppressive', 'player', 24);
+            this.mark('player', 'oppressive', `🔨ARMOR -${Math.round(penPct * 100)}%`);
             mobPenNote = ` [🔨 Oppressive -${Math.round(penPct * 100)}% Arm]`;
         } else if (isMagicAtk && (this.mob.attrCleverPct || 0) > 0 && baseArmorVal > 0) {
             const penPct = Math.min(0.95, this.mob.attrCleverPct);
             effectiveArmorVal = _r1(baseArmorVal * (1 - penPct));
             mobClvTriggered = true;
-            this.showAttributeProc('clever', `✨ -${Math.round(penPct * 100)}% M.Arm`, 'player');
-            this.addVfx('clever', 'player', 24);
+            this.mark('player', 'clever', `✨M.ARMOR -${Math.round(penPct * 100)}%`);
             mobPenNote = ` [✨ Clever -${Math.round(penPct * 100)}% M.Arm]`;
         }
 
@@ -1873,7 +1704,7 @@ class CombatEngine {
                     else s.playerPhysicalDmgDealt = _r1(s.playerPhysicalDmgDealt + dealtReflect);
                     if (dealtReflect > s.playerMaxTotalHit) s.playerMaxTotalHit = dealtReflect;
                 }
-                this.spawnFloatingText(this.mobFloatingLayer, `棘 -${_fc(dealtReflect)}`, 'dmg-crit');
+                this.number('mob', 'reflect', dealtReflect);
                 this.addLog(
                     `棘 <strong>Brutal ${isMagicAtk ? 'Ward' : 'Armor'}!</strong> Reflected <span class="dmg-player">${_fc(dealtReflect)}</span> dmg back to ${this.mob.name}!`,
                     'player'
@@ -1893,7 +1724,7 @@ class CombatEngine {
                         s.firstSimDeathTick = this.tickCount;
                     }
                 }
-                this.spawnFloatingText(this.playerFloatingLayer, `💀 SIM DEATH!`, 'dmg-mob-hit');
+                this.mark('player', 'note', '💀SIM DEATH!');
                 this.addLog(
                     `💀 <strong>Simulated Death on Tick ${this.tickCount}!</strong> Your Simulated HP dropped to 0.0 (Build lasted <strong>${this.tickCount}</strong> tick${this.tickCount === 1 ? '' : 's'}). Combat continues — click <strong>Full Heal</strong> or <strong>Reset</strong> anytime!`,
                     'mob'
@@ -1903,14 +1734,8 @@ class CombatEngine {
             dealtToPlayer = this.player.takeDamage(finalDmg);
         }
 
-        this.updateCombatVitalsUI();
-        if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playHit();
-        this.flashCard(this.playerCard, 'damage');
-        this.addVfx(isEnemyCrit ? 'crit' : 'slash', 'player', isEnemyCrit ? 26 : 18);
-        if (isEnemyCrit) {
-            this.showAttributeProc('crit', '💥 CRIT!', 'player');
-        }
-        this.spawnFloatingText(this.playerFloatingLayer, `${isEnemyCrit ? '💥 ' : ''}-${_fc(dealtToPlayer)}`, 'dmg-mob-hit');
+        this.sound(isEnemyCrit ? 'playCrit' : 'playHurt');
+        this.number('player', isEnemyCrit ? 'crit' : 'hit', dealtToPlayer);
 
         const dmgKindLabel = isMagicAtk ? 'magic dmg' : 'phys dmg';
         const doublePrefix = strikeOverride ? `${strikeOverride.label} ` : (isDoubleStrike ? '⚡ ' : '');
@@ -1947,8 +1772,7 @@ class CombatEngine {
             this.playerCombatStatus.bleedStacks = (this.playerCombatStatus.bleedStacks || 0) + 1;
             this.playerCombatStatus.bleedDmgPerTick = _r1((this.playerCombatStatus.bleedDmgPerTick || 0) + added);
             if (s) s.mobBleedProcs = (s.mobBleedProcs || 0) + 1;
-            this.showAttributeProc('bleed', `🩸 Bleed +${_fc(added)}/t`, 'player');
-            this.addVfx('bleed', 'player', 26);
+            this.mark('player', 'bleed', `BLEED +${_fc(added)}`);
             this.addLog(
                 `🩸 <strong>${this.mob.name} Bleed!</strong> You bleed for ${_fc(this.playerCombatStatus.bleedDmgPerTick)} dmg/tick (${this.playerCombatStatus.bleedStacks}×).`,
                 'mob'
@@ -1959,8 +1783,7 @@ class CombatEngine {
         if ((this.mob.attrPoisonChance || 0) > 0 && rng() < this.mob.attrPoisonChance) {
             this.playerCombatStatus.poisonedNextAttack = true;
             if (s) s.mobPoisonProcs = (s.mobPoisonProcs || 0) + 1;
-            this.showAttributeProc('poison', `☠️ POISON (-50%)`, 'player');
-            this.addVfx('poison', 'player', 28);
+            this.mark('player', 'poison', '☠POISONED!');
             this.addLog(
                 `☠️ <strong>${this.mob.name} Poison!</strong> Your next attack damage will be halved (-50%)!`,
                 'mob'
@@ -1971,15 +1794,14 @@ class CombatEngine {
         if ((this.mob.attrStunChance || 0) > 0 && rng() < this.mob.attrStunChance) {
             this.playerCombatStatus.stunnedTicks = 1;
             if (s) s.mobStunProcs = (s.mobStunProcs || 0) + 1;
-            this.showAttributeProc('stun', `💫 STUNNED!`, 'player');
-            this.addVfx('stun', 'player', 28);
+            this.mark('player', 'stun', '💫STUNNED!');
+            this.sound('playStun');
             this.addLog(
                 `💫 <strong>${this.mob.name} Stun!</strong> You are stunned and will skip your next attack!`,
                 'mob'
             );
         }
 
-        this.updatePlayerStatusIndicators();
     }
 
     // =========================================================================
@@ -2040,7 +1862,6 @@ class CombatEngine {
             'mob'
         );
         this.executeMobAttack(rng);
-        this.updateCombatVitalsUI();
 
         if (!this.player.isAlive()) {
             this.handlePlayerDeath();
@@ -2062,33 +1883,30 @@ class CombatEngine {
     }
 
     completeFleeSuccess(logMsg) {
+        const alone = !this.script;     // left between rounds: blows still on their way are shown first
+        if (alone) this.openScript();
         this.clearCombatTimers();
         this.isCombatActive = false;
         this.combatFinished = true;
         this.fleeQueued = false;
         this.commitFightToDptTracker();
+        this.beat('leave', 'player', { leave: 'player' });
         this.addLog(logMsg, 'neutral');
         this.updateTurnStatus('🏃 Escaped', 'neutral');
-        this.animateFighter('player', 'leave');
         if (this.btnFlee) this.btnFlee.disabled = true;
 
         if (this.callbacks.onPlayerFlee) {
             this.callbacks.onPlayerFlee(this.mob);
         }
 
-        if (typeof document !== 'undefined' && typeof setTimeout !== 'undefined') {
-            setTimeout(() => {
-                this.closeCombat(null);
-            }, 350);
-        } else {
-            this.closeCombat(null);
-        }
+        this.afterShow(350, () => this.closeCombat(null));
+        if (alone) this.playScript();
     }
 
     handleMobDeath() {
         this.clearCombatTimers();
-        this.animateFighter('mob', 'death');
-        if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playDefeat();
+        const fall = this.beat('death', 'mob', { fall: 'mob' });
+        this.sound('playDefeat');
         this.isCombatActive = false;
         this.combatFinished = true;
         this.fleeQueued = false;
@@ -2107,13 +1925,7 @@ class CombatEngine {
             : this.player.gainExp(baseExp);
         const effExp = _r1(expResult.effectiveExp);
 
-        if (typeof window !== 'undefined' && window.soundManager) {
-            if (this.mob.isBoss) {
-                window.soundManager.playVictory();
-            } else {
-                window.soundManager.playBuy();
-            }
-        }
+        this.sound(this.mob.isBoss ? 'playVictory' : 'playBuy');
 
         this.addLog(
             `🎉 <strong>${this.mob.name}</strong> defeated! <span class="gold-val">+${_fci(goldReward)} Gold</span>, <strong>+${_fc(effExp)} EXP</strong>.`,
@@ -2166,7 +1978,7 @@ class CombatEngine {
         }
 
         if (expResult.levelsGained > 0) {
-            if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playQuestFanfare();
+            this.sound('playQuestFanfare');
             const ptsGained = expResult.statPointsGained || expResult.levelsGained;
             const wizNote = expResult.wizBonusStatPointsGained > 0 ? ` [incl. +${expResult.wizBonusStatPointsGained} from WIZ]` : '';
             this.addLog(
@@ -2215,250 +2027,66 @@ class CombatEngine {
             }
         }
 
-        if (this.btnFlee) this.btnFlee.style.display = 'none';
-        this.updateCombatVitalsUI();
+        if (this.btnFlee) this.btnFlee.disabled = true;
 
         const killedMob = this.mob;
         if (this.btnFinish) {
             this.btnFinish.innerHTML = (expResult.levelsGained > 0 || expResult.bonusStatsGranted > 0 || this.player.unspentStatPoints > 0)
                 ? `🌟 Spend Stat Points (${this.player.unspentStatPoints}) [E]`
                 : `Continue (+${_fci(goldReward)}g, +${_fc(effExp)} EXP) [E]`;
-            this.btnFinish.style.display = 'inline-block';
             this.btnFinish.onclick = () => this.closeCombat(killedMob);
         }
+        // Seen once the enemy goes down
+        const reveal = () => {
+            this.victoryShown = true;
+            if (this.btnFlee) this.btnFlee.style.display = 'none';
+            if (this.btnFinish) this.btnFinish.style.display = 'inline-block';
+        };
+        if (fall) fall.reveal = reveal; else reveal();
     }
 
     handlePlayerDeath() {
         this.clearCombatTimers();
-        this.animateFighter('player', 'death');
+        this.beat('death', 'player', { fall: 'player' });
         this.isCombatActive = false;
         this.fleeQueued = false;
         if (this.player) {
             this.player.currentHp = 0;
         }
-        this.updateCombatVitalsUI();
         this.updateTurnStatus('☠️ Defeated', 'danger');
-
-        if (typeof window !== 'undefined' && window.soundManager) window.soundManager.playGameOver();
+        this.sound('playGameOver');
         this.addLog(`☠️ Slain by ${this.mob.name} (HP dropped to 0.0)...`, 'mob');
         if (this.btnFlee) this.btnFlee.disabled = true;
 
         const killer = this.mob;
-        if (typeof setTimeout !== 'undefined') {
-            setTimeout(() => {
-                this.closeCombat(null);
-                if (this.callbacks.onPlayerDeath) {
-                    this.callbacks.onPlayerDeath(killer);
-                }
-            }, 900);
-        } else {
+        this.afterShow(900, () => {
             this.closeCombat(null);
-            if (this.callbacks.onPlayerDeath) {
-                this.callbacks.onPlayerDeath(killer);
-            }
-        }
+            if (this.callbacks.onPlayerDeath) this.callbacks.onPlayerDeath(killer);
+        });
     }
 
-    computeFloatingTextPlacement(activeItems = [], estW = 72, now = Date.now()) {
-        const maxAbsX = Math.max(24, Math.round(196 - estW * 0.5));
-        const clampX = (x) => Math.max(-maxAbsX, Math.min(maxAbsX, Math.round(x)));
-        const clampY = (y) => Math.max(-30, Math.min(28, Math.round(y)));
-
-        // Focus collision avoidance on currently legible popups (already-fading popups >520ms old are near-invisible)
-        const visible = activeItems.filter(it => (now - (it.spawnAt || now)) < 520);
-        if (visible.length === 0) {
-            return {
-                x: clampX((Math.random() - 0.5) * 44),
-                y: clampY((Math.random() - 0.5) * 8)
-            };
+    // Badges under each health bar and the coloured frame round it
+    paintStatus(v) {
+        const pill = (key, title, text) => `<span class="status-pill status-${key}" title="${title}">${text}</span>`, us = v.player, it = v.mob;
+        const rows = [[this.mobCard, this.mobStatusTray, it, 'enemy will skip its next attack', 'next enemy attack deals -50% damage', 'Ice Imbue: enemy attacks deal -15% damage'], [this.playerCard, this.playerStatusTray, us, 'you will skip your next attack', 'your next attack deals -50% damage', 'Chilled: your attacks deal -15% damage']];
+        for (const [card, tray, x, stun, poison, chill] of rows) {
+            if (card) for (const [cls, on] of [['is-stunned', x.stun > 0], ['is-poisoned', x.poison], ['is-bleeding', x.bleed > 0], ['is-chilled', x.chill]]) card.classList.toggle(cls, !!on);
+            if (!tray) continue;
+            const html = [
+                x.stun > 0 && pill('stun', `Stunned: ${stun}`, '💫 Stunned'),
+                x.bleed > 0 && pill('bleed', `Bleeding ${x.bleed}×: ${_f1(x.bleedDpt)} damage every round`, `🩸 ${_fc(x.bleedDpt)}/round`),
+                x.poison && pill('poison', `Poisoned: ${poison}`, '☠️ -50% Atk'),
+                x.chill && pill('chill', chill, '❄️ -15%')
+            ].filter(Boolean).join('');
+            if (tray._html !== html) { tray._html = html; tray.innerHTML = html; }
         }
-
-        const xAnchors = [-156, -120, -84, -48, -12, 12, 48, 84, 120, 156];
-        const yTiers = [0, -24, 24];
-        const candidates = [];
-
-        for (const ax of xAnchors) {
-            if (Math.abs(ax) > maxAbsX + 12) continue;
-            for (const ay of yTiers) {
-                const cx = clampX(ax + (Math.random() - 0.5) * 14);
-                const cy = clampY(ay + (Math.random() - 0.5) * 4);
-
-                let minRectClear = Infinity;
-                let minNx = Infinity;
-                for (const sib of visible) {
-                    const age = Math.max(0, now - (sib.spawnAt || now));
-                    const sibCurY = (sib.y || 0) - Math.min(1, age / 900) * 38;
-                    const reqX = Math.max(62, ((estW + (sib.estW || 78)) * 0.5) + 14);
-                    const nx = Math.abs(cx - (sib.x || 0)) / reqX;
-                    const ny = Math.abs(cy - sibCurY) / 22;
-                    const rectClear = Math.max(nx, ny);
-                    if (rectClear < minRectClear) minRectClear = rectClear;
-                    if (nx < minNx) minNx = nx;
-                }
-
-                candidates.push({
-                    x: cx,
-                    y: cy,
-                    minRectClear,
-                    minNx,
-                    // Score prioritizes horizontal left-to-right spread first, with gentle center-Y balance
-                    horizScore: Math.min(1.5, minNx) + (ay === 0 ? 0.14 : 0)
-                });
-            }
-        }
-
-        // Strict tiering: if ANY collision-free spot exists (minRectClear >= 1.0), never pick an overlapping one!
-        const clearPool = candidates.filter(c => c.minRectClear >= 1.0);
-        let pool;
-        if (clearPool.length > 0) {
-            let bestH = -Infinity;
-            for (const c of clearPool) {
-                if (c.horizScore > bestH) bestH = c.horizScore;
-            }
-            // Pick semi-randomly among the most horizontally-spread collision-free spots
-            pool = clearPool.filter(c => c.horizScore >= bestH - 0.28);
-        } else {
-            let bestClear = -Infinity;
-            for (const c of candidates) {
-                if (c.minRectClear > bestClear) bestClear = c.minRectClear;
-            }
-            pool = candidates.filter(c => c.minRectClear >= bestClear - 0.12);
-        }
-
-        const chosen = pool.length > 0
-            ? pool[Math.floor(Math.random() * pool.length)]
-            : { x: clampX((Math.random() - 0.5) * 2 * maxAbsX), y: 0 };
-        return { x: chosen.x, y: chosen.y };
-    }
-
-    spawnFloatingText(container, text, type = 'dmg-normal') {
-        if (!container || typeof document === 'undefined') return;
-        const now = Date.now();
-        const charPx = type === 'dmg-crit' ? 10.2 : 9.2;
-        const estW = Math.max(58, Math.min(164, Math.round(String(text || '').length * charPx + 18)));
-        const activeItems = [];
-        for (let i = 0; i < container.children.length; i++) {
-            const child = container.children[i];
-            activeItems.push({
-                x: parseFloat(child.dataset.fx) || 0,
-                y: parseFloat(child.dataset.fy) || 0,
-                estW: parseFloat(child.dataset.estW) || 78,
-                spawnAt: parseFloat(child.dataset.spawnAt) || now
-            });
-        }
-        const pos = this.computeFloatingTextPlacement(activeItems, estW, now);
-
-        const el = document.createElement('div');
-        el.className = `floating-text ${type}`;
-        el.textContent = text;
-        el.dataset.fx = String(pos.x);
-        el.dataset.fy = String(pos.y);
-        el.dataset.estW = String(estW);
-        el.dataset.spawnAt = String(now);
-        el.style.setProperty('--fx', `${pos.x}px`);
-        el.style.setProperty('--fy', `${pos.y}px`);
-        container.appendChild(el);
-        setTimeout(() => {
-            if (el.parentNode) el.parentNode.removeChild(el);
-        }, 900);
-    }
-
-    showAttributeProc(attrKey, label, targetSide = 'mob') {
-        if (typeof document === 'undefined') return;
-        const bar = targetSide === 'player'
-            ? (this.playerAttrProcBar || this.attrProcBar)
-            : (this.mobAttrProcBar || this.attrProcBar);
-        if (!bar) return;
-        // Deduplicate by attrKey on the same fighter so back-to-back ticks refresh the pill instead of crowding with duplicates
-        const existing = bar.querySelector(`.proc-${attrKey}`);
-        if (existing && existing.parentNode) {
-            existing.parentNode.removeChild(existing);
-        }
-        const pill = document.createElement('span');
-        pill.className = `attr-proc-pill proc-${attrKey}`;
-        pill.textContent = label;
-        bar.appendChild(pill);
-        while (bar.children.length > 4) {
-            bar.removeChild(bar.firstChild);
-        }
-        setTimeout(() => {
-            if (pill.parentNode) pill.parentNode.removeChild(pill);
-        }, 1650);
-    }
-
-    updateMobStatusIndicators() {
-        const m = this.mob;
-        const p = this.player;
-        const isChilled = Boolean(p && p.imbuedElement === 'Ice');
-        if (this.mobCard) {
-            this.mobCard.classList.toggle('is-stunned', !!(m && m.stunnedTicks > 0));
-            this.mobCard.classList.toggle('is-poisoned', !!(m && (m.poisonedCurrentAttack || m.poisonRounds > 0)));
-            this.mobCard.classList.toggle('is-bleeding', !!(m && m.bleedStacks > 0 && m.bleedDmgPerTick > 0));
-            this.mobCard.classList.toggle('is-chilled', !!(m && isChilled));
-        }
-        if (!this.mobStatusTray) return;
-        if (!m) {
-            this.mobStatusTray.innerHTML = '';
-            return;
-        }
-        const pills = [];
-        if (m.stunnedTicks > 0) {
-            pills.push(`<span class="status-pill status-stun" title="Stunned: enemy will skip its next attack">💫 STUNNED (${m.stunnedTicks}t)</span>`);
-        }
-        if (m.bleedStacks > 0 && m.bleedDmgPerTick > 0) {
-            pills.push(`<span class="status-pill status-bleed" title="Active stacking Bleed DoT (${_f1(m.bleedDmgPerTick)}/t)">🩸 Bleed ${m.bleedStacks}× (${_fc(m.bleedDmgPerTick)}/t)</span>`);
-        }
-        if (m.poisonedCurrentAttack || m.poisonRounds > 0) {
-            pills.push(`<span class="status-pill status-poison" title="Poisoned: next enemy attack deals -50% damage">☠️ Poisoned (-50% Atk)</span>`);
-        }
-        if (isChilled) {
-            pills.push(`<span class="status-pill status-chill" title="Ice Imbue: enemy attacks deal -15% damage">❄️ Chilled (-15%)</span>`);
-        }
-        this.mobStatusTray.innerHTML = pills.join('');
-    }
-
-    updatePlayerStatusIndicators() {
-        const st = this.playerCombatStatus || {};
-        if (this.playerCard) {
-            this.playerCard.classList.toggle('is-stunned', !!(st.stunnedTicks > 0));
-            this.playerCard.classList.toggle('is-poisoned', !!st.poisonedNextAttack);
-            this.playerCard.classList.toggle('is-bleeding', !!(st.bleedStacks > 0 && st.bleedDmgPerTick > 0));
-            this.playerCard.classList.toggle('is-chilled', !!st.chilled);
-        }
-        if (!this.playerStatusTray) return;
-        const pills = [];
-        if (st.stunnedTicks > 0) {
-            pills.push(`<span class="status-pill status-stun" title="Stunned: you will skip your next attack">💫 STUNNED (${st.stunnedTicks}t)</span>`);
-        }
-        if (st.bleedStacks > 0 && st.bleedDmgPerTick > 0) {
-            pills.push(`<span class="status-pill status-bleed" title="Active stacking Bleed DoT on you (${_f1(st.bleedDmgPerTick)}/t)">🩸 Bleed ${st.bleedStacks}× (${_fc(st.bleedDmgPerTick)}/t)</span>`);
-        }
-        if (st.poisonedNextAttack) {
-            pills.push(`<span class="status-pill status-poison" title="Poisoned: your next attack deals -50% damage">☠️ Poisoned (-50% Atk)</span>`);
-        }
-        if (st.chilled) {
-            pills.push(`<span class="status-pill status-chill" title="Chilled: your attacks deal -15% damage">❄️ Chilled (-15%)</span>`);
-        }
-        this.playerStatusTray.innerHTML = pills.join('');
-    }
-
-    flashCard(cardEl, type) {
-        if (!cardEl) return;
-        const cls = type === 'heal' ? 'flash-heal' : 'flash-damage';
-        if (cardEl._flashTimeout) {
-            clearTimeout(cardEl._flashTimeout);
-            cardEl._flashTimeout = null;
-        }
-        cardEl.classList.remove('flash-damage', 'flash-heal');
-        void cardEl.offsetWidth;
-        cardEl.classList.add(cls);
-        cardEl._flashTimeout = setTimeout(() => {
-            cardEl.classList.remove('flash-damage', 'flash-heal');
-            cardEl._flashTimeout = null;
-        }, 340);
     }
 
     updateTurnStatus(text, statusType = 'neutral') {
+        const b = this.script && this.openBeat;
+        if (b) b.status = [text, statusType]; else this.writeStatus(text, statusType);
+    }
+    writeStatus(text, statusType = 'neutral') {
         if (!this.turnStatusEl) return;
         this.turnStatusEl.textContent = text;
         this.turnStatusEl.className = 'combat-turn-status';
@@ -2987,57 +2615,57 @@ class CombatEngine {
     }
 
     updateCombatVitalsUI() {
+        if (!this.script) this.paintVitals(true);
+    }
+    // Bars, badges and numbers. While blows are still on their way they show the moment being played, not the result
+    paintVitals(settled = false) {
         if (!this.player || !this.mob) return;
+        const v = this.view || this.takeView(), us = v.player, it = v.mob, layers = us.shields.map(s => _fc(s)).join(' + ');
         if (this.isDummyCombat) {
-            const s = this.combatStats;
             const bossMax = Math.max(1, this.mob.maxHp || 1);
-            const totalDealt = s ? (s.playerTotalDmg || 0) : 0;
+            const totalDealt = v.dealt;
             const remBossHp = Math.max(0, _r1(bossMax - totalDealt));
             const bossBarPct = Math.max(0, Math.min(100, (remBossHp / bossMax) * 100));
             if (this.mobHpBar) this.mobHpBar.style.width = `${bossBarPct}%`;
             if (this.mobHpText) {
-                if (s && s.firstBossKillTick !== null) {
-                    this.mobHpText.textContent = `🏆 Would Die @ Tick ${s.firstBossKillTick} (${_fc(totalDealt)} / ${_fc(bossMax)} HP • ∞ Dummy)`;
+                if (v.bossDown !== null) {
+                    this.mobHpText.textContent = `🏆 Would Die @ Tick ${v.bossDown} (${_fc(totalDealt)} / ${_fc(bossMax)} HP • ∞ Dummy)`;
                 } else {
                     this.mobHpText.textContent = `${_fc(remBossHp)} / ${_fc(bossMax)} Boss HP (∞ Dummy)`;
                 }
                 this.mobHpText.title = `${_f1(remBossHp)} / ${_f1(bossMax)} HP`;
             }
 
-            const maxSim = Math.max(1, this.player.maxHp);
-            const curSim = Math.max(0, this.simPlayerHp);
+            const maxSim = Math.max(1, us.max);
+            const curSim = Math.max(0, us.hp);
             const simPct = Math.max(0, Math.min(100, (curSim / maxSim) * 100));
             if (this.playerHpBar) this.playerHpBar.style.width = `${simPct}%`;
             if (this.playerHpText) {
-                const shieldSuffix = this.player.totalLifeShield > 0
-                    ? ` (🔮 ${this.player.lifeShields.map(s => _fc(s)).join(' + ')} Shield)`
+                const shieldSuffix = us.shield > 0
+                    ? ` (🔮 ${layers})`
                     : '';
-                const deadSuffix = curSim <= 0 && this.combatStats && this.combatStats.firstSimDeathTick !== null
-                    ? ` [💀 Sim Dead @ Tick ${this.combatStats.firstSimDeathTick}]`
+                const deadSuffix = curSim <= 0 && v.simDead !== null
+                    ? ` [💀 Sim Dead @ Tick ${v.simDead}]`
                     : '';
-                this.playerHpText.textContent = `${_fc(curSim)} / ${_fc(this.player.maxHp)} Sim HP${shieldSuffix}${deadSuffix}`;
-                this.playerHpText.title = `${_f1(curSim)} / ${_f1(this.player.maxHp)} Sim HP`;
+                this.playerHpText.textContent = `${_fc(curSim)} / ${_fc(us.max)} Sim HP${shieldSuffix}${deadSuffix}`;
+                this.playerHpText.title = `${_f1(curSim)} / ${_f1(us.max)} Sim HP`;
             }
         } else {
-            this._updateBar(this.mobHpBar, this.mobHpText, this.mob.currentHp, this.mob.maxHp, 'HP');
-            this._updateBar(this.playerHpBar, this.playerHpText, this.player.currentHp, this.player.maxHp, 'HP');
-            if (this.playerHpText && this.player.totalLifeShield > 0) {
-                const shieldLayers = this.player.lifeShields.map(s => _fc(s)).join(' + ');
-                this.playerHpText.textContent = `${_fc(this.player.currentHp)} / ${_fc(this.player.maxHp)} HP (🔮 ${shieldLayers} Shield)`;
-                this.playerHpText.title = `${_f1(this.player.currentHp)} / ${_f1(this.player.maxHp)} HP`;
-            }
+            this._updateBar(this.mobHpBar, this.mobHpText, it.hp, it.max, 'HP');
+            this._updateBar(this.playerHpBar, this.playerHpText, us.hp, us.max, 'HP');
+            if (this.playerHpText && us.shield > 0) this.playerHpText.textContent = `${_fc(us.hp)} / ${_fc(us.max)} HP (🔮 ${layers})`;
         }
-        this.updatePlayerShieldBars();
-        this.updateMobStatusIndicators();
-        this.updatePlayerStatusIndicators();
-        this.updateCombatTelemetryUI();
+        // The pale strip behind each bar lingers a moment, showing how much that blow took
+        for (const [bar, ghost] of [[this.mobHpBar, this.mobHpGhost], [this.playerHpBar, this.playerHpGhost]]) if (bar && ghost) ghost.style.width = bar.style.width;
+        this.updatePlayerShieldBars(us);
+        this.paintStatus(v);
+        if (settled) this.updateCombatTelemetryUI();
     }
 
-    updatePlayerShieldBars() {
-        if (!this.playerShieldBars || !this.player) return;
-        const shields = Array.isArray(this.player.lifeShields) ? this.player.lifeShields : [];
+    updatePlayerShieldBars({ shields, max }) {
+        if (!this.playerShieldBars) return;
         const n = shields.length;
-        const maxHp = Math.max(1, this.player.maxHp || 1);
+        const maxHp = Math.max(1, max || 1);
         // lifeShields[0] is outermost (breaks first), lifeShields[n-1] is innermost (1st = Green, 2nd = Blue, 3rd = Purple)
         for (let layer = 0; layer < 3; layer++) {
             const barEl = this.playerShieldBars[layer];
@@ -3049,6 +2677,10 @@ class CombatEngine {
     }
 
     addLog(html, category = 'info') {
+        const b = this.script && this.openBeat;
+        if (b) b.logs.push([html, category]); else this.writeLog(html, category);
+    }
+    writeLog(html, category) {
         if (!this.combatLog || typeof document === 'undefined') return;
         const div = document.createElement('div');
         div.className = `log-entry log-${category}`;
@@ -3060,6 +2692,7 @@ class CombatEngine {
     closeCombat(killedMob = null) {
         this.clearCombatTimers();
         this.stopCombatAnimation();
+        this.script = null; this.show = []; this.view = null; this.after = null;
         if (this.isDummyCombat && this.player && Array.isArray(this.initialDummyLifeShields)) {
             this.player.lifeShields = [...this.initialDummyLifeShields];
         }

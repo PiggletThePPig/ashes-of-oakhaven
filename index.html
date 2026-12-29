@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Ashes of Oakhaven v0.5.0</title>
-    <link rel="stylesheet" href="style.css?v=0.5.0">
+    <title>Ashes of Oakhaven v0.6.0</title>
+    <link rel="stylesheet" href="style.css?v=0.6.0">
 </head>
 <body>
     <div class="game-layout">
@@ -159,7 +159,7 @@
                     <div id="inventory-bag-list" class="inventory-bag-list"></div>
                 </div>
             </div>
-            <button type="button" id="btn-sell-lesser-potions-hud" class="secondary-btn full-width" style="display: none;font-size: 14px; font-family: var(--type-tall);padding: 6px 8px;flex-shrink: 0;">
+            <button type="button" id="btn-sell-lesser-potions-hud" class="secondary-btn full-width" style="display: none;font-size: 18px; font-family: var(--type-bold);padding: 6px 8px;flex-shrink: 0;">
                 💰 Sell Lesser Potions
             </button>
         </aside>
@@ -270,7 +270,7 @@
         <!-- RIGHT PANEL: LIVE ADMIN & BALANCE PLAYTESTING PANEL -->
         <aside class="panel admin-panel">
             <div class="admin-panel-header">
-                <h2>🛠️ Balance & Admin Panel <span id="game-version-badge" style="font-size: 14px; font-family: var(--type-tall);color:#8e9ab0;margin-left:4px;">v0.5.0</span></h2>
+                <h2>🛠️ Balance & Admin Panel <span id="game-version-badge" style="font-size: 18px; font-family: var(--type-bold);color:#8e9ab0;margin-left:4px;">v0.6.0</span></h2>
             </div>
             <div id="admin-panel-content" class="admin-panel-body"></div>
         </aside>
@@ -331,43 +331,41 @@
             </div>
 
             <div class="combat-arena">
-                <!-- Player Card (Hover for Player Combat Breakdown) -->
-                <div id="combat-player-card" class="fighter-card player-fighter hoverable-info" data-tooltip="combat-player">
-                    <div id="combat-player-title" class="fighter-title">You</div>
-                    <div class="fighter-visual-wrap">
-                        <div id="combat-player-visual" class="fighter-canvas-holder"></div>
-                        <div id="player-floating-layer" class="floating-layer"></div>
-                    </div>
-                    <div class="fighter-bar-wrap">
-                        <div class="progress-track hp-track">
-                            <div id="combat-player-hp-bar" class="progress-fill hp-fill" style="width: 100%;"></div>
-                            <div id="combat-player-shield-bar-1" class="shield-fill shield-fill-1" style="width: 0%;"></div>
-                            <div id="combat-player-shield-bar-2" class="shield-fill shield-fill-2" style="width: 0%;"></div>
-                            <div id="combat-player-shield-bar-3" class="shield-fill shield-fill-3" style="width: 0%;"></div>
+                <div class="fight-cards">
+                    <!-- Player Card (Hover for Player Combat Breakdown) -->
+                    <div id="combat-player-card" class="fighter-card player-fighter hoverable-info" data-tooltip="combat-player">
+                        <div id="combat-player-title" class="fighter-title">You</div>
+                        <div class="fighter-bar-wrap">
+                            <div class="progress-track hp-track">
+                                <div id="combat-player-hp-ghost" class="hp-ghost" style="width: 100%;"></div>
+                                <div id="combat-player-hp-bar" class="progress-fill hp-fill" style="width: 100%;"></div>
+                                <div id="combat-player-shield-bar-1" class="shield-fill shield-fill-1" style="width: 0%;"></div>
+                                <div id="combat-player-shield-bar-2" class="shield-fill shield-fill-2" style="width: 0%;"></div>
+                                <div id="combat-player-shield-bar-3" class="shield-fill shield-fill-3" style="width: 0%;"></div>
+                            </div>
+                            <div id="combat-player-hp-text" class="fighter-hp-label">20 / 20 HP</div>
                         </div>
-                        <div id="combat-player-hp-text" class="fighter-hp-label">20 / 20 HP</div>
+                        <div id="player-status-tray" class="mob-status-tray"></div>
                     </div>
-                    <div id="player-status-tray" class="mob-status-tray"></div>
-                    <div id="player-attr-proc-bar" class="fighter-proc-bar"></div>
+
+                    <!-- Enemy Card (Hover for Enemy Stats & Drops) -->
+                    <div id="combat-mob-card" class="fighter-card mob-fighter hoverable-info" data-tooltip="combat-mob">
+                        <div id="combat-mob-title" class="fighter-title">Slime</div>
+                        <div class="fighter-bar-wrap">
+                            <div class="progress-track hp-track">
+                                <div id="combat-mob-hp-ghost" class="hp-ghost" style="width: 100%;"></div>
+                                <div id="combat-mob-hp-bar" class="progress-fill mob-hp-fill" style="width: 100%;"></div>
+                            </div>
+                            <div id="combat-mob-hp-text" class="fighter-hp-label">10 / 10 HP</div>
+                        </div>
+                        <div id="mob-status-tray" class="mob-status-tray"></div>
+                    </div>
                 </div>
 
-                <div class="arena-vs">VS</div>
-
-                <!-- Enemy Card (Hover for Enemy Stats & Drops) -->
-                <div id="combat-mob-card" class="fighter-card mob-fighter hoverable-info" data-tooltip="combat-mob">
-                    <div id="combat-mob-title" class="fighter-title">Slime</div>
-                    <div class="fighter-visual-wrap">
-                        <div id="combat-mob-visual" class="fighter-canvas-holder"></div>
-                        <div id="mob-floating-layer" class="floating-layer"></div>
-                    </div>
-                    <div class="fighter-bar-wrap">
-                        <div class="progress-track hp-track">
-                            <div id="combat-mob-hp-bar" class="progress-fill mob-hp-fill" style="width: 100%;"></div>
-                        </div>
-                        <div id="combat-mob-hp-text" class="fighter-hp-label">10 / 10 HP</div>
-                    </div>
-                    <div id="mob-status-tray" class="mob-status-tray"></div>
-                    <div id="mob-attr-proc-bar" class="fighter-proc-bar"></div>
+                <!-- One battlefield for both fighters; each half shows its fighter's details on hover -->
+                <div id="combat-stage" class="fight-stage">
+                    <div class="fight-half hoverable-info" data-tooltip="combat-player"></div>
+                    <div class="fight-half hoverable-info" data-tooltip="combat-mob"></div>
                 </div>
             </div>
 
@@ -496,9 +494,9 @@
             <div class="combat-header">
                 <div>
                     <h2>📖 Game Guide &amp; Mechanics Reference</h2>
-                    <div class="modal-desc" style="font-size: 14px; font-family: var(--type-tall);margin-top:2px;">Accessible anytime via <strong>❓ Guide</strong> in the top bar.</div>
+                    <div class="modal-desc" style="font-size: 18px; font-family: var(--type-bold);margin-top:2px;">Accessible anytime via <strong>❓ Guide</strong> in the top bar.</div>
                 </div>
-                <button type="button" id="btn-close-help-guide" class="primary-btn" style="padding:7px 14px;font-size: 14px; font-family: var(--type-tall);">✕ Close</button>
+                <button type="button" id="btn-close-help-guide" class="primary-btn" style="padding:7px 14px;font-size: 18px; font-family: var(--type-bold);">✕ Close</button>
             </div>
 
             <div id="help-guide-tabs" class="help-guide-tabs">
@@ -536,11 +534,11 @@
     <!-- GLOBAL HOVER INFO BOX (IN-DEPTH DETAILS & FORMULAS) -->
     <div id="hover-info-box" class="hover-info-box" style="display: none;"></div>
 
-    <script src="audio.js?v=0.5.0"></script>
-    <script src="entity.js?v=0.5.0"></script>
-    <script src="map.js?v=0.5.0"></script>
-    <script src="combat_sprites.js?v=0.5.0"></script>
-    <script src="combat.js?v=0.5.0"></script>
-    <script src="main.js?v=0.5.0"></script>
+    <script src="audio.js?v=0.6.0"></script>
+    <script src="entity.js?v=0.6.0"></script>
+    <script src="map.js?v=0.6.0"></script>
+    <script src="combat_sprites.js?v=0.6.0"></script>
+    <script src="combat.js?v=0.6.0"></script>
+    <script src="main.js?v=0.6.0"></script>
 </body>
 </html>

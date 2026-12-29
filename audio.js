@@ -40,8 +40,15 @@ const SONGS = {
         C5 . C5 . Eb5 D5 C5 . | G5 - F#5 - F5 - D5 - | Eb5 . Eb5 . C5 - Ab5 - | G5 - - - B4 - D5 - |
         C6 - - B5 C6 - G5 - | Ab5 - G5 - F5 - C5 - | Db5 - F5 - Ab5 - F5 - | G5 - F5 - D5 - B4 - |
         C6 - Ab5 - Eb5 - Ab5 - | D6 - Bb5 - F5 - Bb5 - | Eb6 - D6 C6 G5 - Eb5 - | C5 . C5 . G4 . G4 . |
-        F5 - Ab5 - C6 - Ab5 - | F5 - Db5 - Ab4 - Db5 - | D5 - G5 - B5 - D6 - | G5 - F5 D5 B4 . G4 .` }
+        F5 - Ab5 - C6 - Ab5 - | F5 - Db5 - Ab4 - Db5 - | D5 - G5 - B5 - D6 - | G5 - F5 D5 B4 . G4 .` },
+    // Played from the moment an enemy falls until its window is closed
+    victory: { bpm: 144, chords: 'C F G C F C Dm G C F G Am F G C C', bass: 'march', drums: 'light', lead: `
+        G4 C5 E5 G5 - E5 G5 - | A5 - - F5 A5 C6 - - | B5 - G5 B5 D6 - B5 - | C6 - - - G5 - - - |
+        A5 - F5 - C5 - F5 A5 | G5 - E5 - C5 - E5 - | F5 - E5 D5 F5 - A5 - | G5 - - - . . G4 G4 |
+        C5 - E5 G5 C6 - G5 - | A5 - F5 A5 C6 - A5 - | B5 - G5 B5 D6 - B5 - | C6 - B5 A5 E5 - - - |
+        F5 - A5 - C6 - A5 - | B5 - G5 - D5 - G5 - | C6 - G5 - E5 - G5 - | C6 - - - . . . .` }
 };
+const FRESH = ['battle', 'boss', 'victory'];     // tunes that start from the top each time; all others carry on from where they stopped
 const NOTE_STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 function noteHz(name) {
     const m = /^([A-G])([#b]?)(\d)$/.exec(name);
@@ -56,6 +63,7 @@ class SoundManager {
         this.volume = 0.8;
         this.scene = null;          // which tune belongs to what is on screen
         this.song = null;           // the tune playing now
+        this.places = {};           // where each region's tune was left
         this.quietUntil = 0;        // tunes wait while a fanfare plays
         this._loadPrefs();
     }
@@ -186,8 +194,10 @@ class SoundManager {
     pauseMusic(seconds) { this.stopSong(); this.quietUntil = this.ctx.currentTime + seconds; }
     stopSong() {
         if (!this.song) return;
-        const bus = this.song.bus, t = this.ctx.currentTime;
-        bus.gain.setValueAtTime(bus.gain.value, t); bus.gain.linearRampToValueAtTime(0, t + 0.12);
+        const s = this.song, bus = s.bus, t = this.ctx.currentTime;
+        // Notes already sent ahead but not heard yet are played again next time
+        if (!FRESH.includes(s.name)) this.places[s.name] = Math.max(0, s.step - Math.max(0, Math.ceil((s.at - t) / s.len)));
+        bus.gain.cancelScheduledValues(t); bus.gain.setValueAtTime(bus.gain.value, t); bus.gain.linearRampToValueAtTime(0, t + 0.12);
         setTimeout(() => bus.disconnect(), 400);
         this.song = null;
     }
@@ -205,8 +215,9 @@ class SoundManager {
             def.ready = true; def.notes = def.lead.split('|').flatMap(b => b.trim().split(/\s+/)); def.bars = def.chords.split(' ');
             def.tones = def.bars.map(ch => { const m = /^([A-G][#b]?)(m?)$/.exec(ch), r = noteHz(m[1] + '3'); return [r, r * 2 ** ((m[2] ? 3 : 4) / 12), r * 2 ** (7 / 12)]; });
         }
-        const bus = this.ctx.createGain(); bus.gain.value = 0.42; bus.connect(this.outputNode);
-        this.song = { name, def, bus, step: 0, at: this.ctx.currentTime + 0.08, steps: def.steps || 8, len: 30 / def.bpm };
+        const bus = this.ctx.createGain(), step = FRESH.includes(name) ? 0 : this.places[name] || 0, t = this.ctx.currentTime; bus.connect(this.outputNode);
+        if (step) { bus.gain.setValueAtTime(0.06, t); bus.gain.linearRampToValueAtTime(0.42, t + 0.5); } else bus.gain.value = 0.42;
+        this.song = { name, def, bus, step, at: this.ctx.currentTime + 0.08, steps: def.steps || 8, len: 30 / def.bpm };
     }
     playAhead(ahead) {
         const s = this.song, end = this.ctx.currentTime + ahead;
@@ -264,6 +275,12 @@ class SoundManager {
     playBlock() { this.fx([['square', 0, 420, 300, 0.05, 0.09], ['thin', 0.03, 1400, 1300, 0.12, 0.07], ['noise', 0, 1.6, 0.8, 0.05, 0.08]]); }
     playHeavyStrike() { this.fx([['noise', 0, 1, 0.12, 0.32, 0.18], ['square', 0, 300, 45, 0.3, 0.14], ['triangle', 0, 140, 38, 0.32, 0.4]]); }
     playDodge() { this.fx([['thin', 0, 420, 1100, 0.1, 0.07], ['noise', 0, 1.2, 2.6, 0.1, 0.03]]); }
+    playHurt() { this.fx([['noise', 0, 0.45, 0.12, 0.14, 0.14], ['square', 0, 170, 60, 0.14, 0.12]]); }
+    playBleed() { this.fx([['noise', 0, 0.5, 1.3, 0.06, 0.07], ['pulse', 0.03, 260, 130, 0.09, 0.06]]); }
+    playStun() { this.fx([0, 1, 2].map(i => ['thin', 0.05 + i * 0.07, 1300 - i * 180, 900 - i * 180, 0.07, 0.07])); }
+    playZap() { this.fx([['square', 0, 1900, 200, 0.06, 0.09], ['noise', 0, 3, 0.6, 0.14, 0.12], ['square', 0.06, 1500, 120, 0.09, 0.08]]); }
+    playShield() { this.fx([['thin', 0, 900, 1500, 0.08, 0.08], ['triangle', 0, 500, 700, 0.12, 0.2]]); }
+    playShatter() { this.fx([['noise', 0, 3, 1.2, 0.2, 0.14], ['thin', 0, 2200, 700, 0.12, 0.09], ['thin', 0.08, 1700, 400, 0.16, 0.08]]); }
     playDefeat() { this.fx([['pulse', 0, 700, 90, 0.3, 0.1], ['noise', 0.12, 0.9, 0.15, 0.3, 0.12]]); }
     playPotion() { this.fx([0, 1, 2, 3, 4].map(i => ['pulse', i * 0.055, 330 * 1.26 ** i, 400 * 1.26 ** i, 0.06, 0.07])); }
     playBuy() { this.run(['B5', 'E6'], 0.07, 0.2, 0.09, 'square'); }

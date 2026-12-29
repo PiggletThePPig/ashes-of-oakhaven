@@ -296,12 +296,25 @@ class MapArt {
             if (!defeated) p.dots('y2', -6, -18 - f * 3, 7, -14 - f * 2).dots('r2', 4, -22 - f * 2, -9, -20 + f);
         });
     }
+    // A low stone floor with a lit rune ring, open in the middle, and an arrow bobbing over it: walk in here.
+    // Once spent, the fire, the light and the arrow are gone and only the cold floor is left
     static shrine(rarity, used, f) {
         return MapArt.sprite(`shrine:${rarity}:${used}:${f}`, (p) => {
-            const [a, b, c] = used ? ['s3', 's4', 's5'] : { common: ['w', 's1', 's2'], rare: ['w', 'b2', 'b3'], epic: ['p1', 'p2', 'p3'], legendary: ['y1', 'y2', 'y3'] }[rarity] || ['w', 'b2', 'b3'], S = used ? ['s2', 's3', 's4'] : ['w', 's1', 's2', 's3'];
-            p.part(q => { q.rect(S, -9, -4, 18, 4); q.rect(S, -7, -7, 14, 3); }); p.part(q => q.poly(S, [-5, -7], [-4, -24], [0, -30], [4, -24], [5, -7])); p.part(q => q.poly([a, b, c], [0, -23], [3.4, -17], [0, -11], [-3.4, -17]));
-            if (rarity === 'epic' || rarity === 'legendary') for (const d of [-1, 1]) p.part(q => q.poly([a, b, c], [d * 7, -7], [d * 8, -14], [d * 9, -7]));
-            if (!used) p.dots(b, [-10, 9, -8, 11][f], [-14, -22, -26, -12][f]).dots(a, [8, -11, 10, -7][f], [-28, -18, -17, -31][f]);
+            const [a, b, c] = used ? ['s4', 's4', 's5'] : { common: ['w', 'c1', 'c2'], rare: ['w', 'b1', 'b2'], epic: ['w', 'p1', 'p2'], legendary: ['w', 'y1', 'y2'] }[rarity] || ['w', 'b1', 'b2'];
+            const S = used ? ['s3', 's4', 's5'] : ['w', 's1', 's2'], Y = -5, beat = [0, 1, 2, 1][f];
+            p.ball(0, Y + 3, 17, 8, used ? 's5' : 's3').ball(0, Y, 17, 8, S[1]);                                  // the round step and its edge
+            for (let i = 0; i < 12; i++) { const t = (i + 0.5) / 12 * Math.PI * 2; p.line(S[2], Math.cos(t) * 13, Y + Math.sin(t) * 6, Math.cos(t) * 16, Y + Math.sin(t) * 7.6); }
+            p.ball(0, Y, 13, 6, used ? 's4' : c).ball(0, Y, 11.4, 5, used ? 's5' : 's4');
+            if (!used) { p.ball(0, Y, 8, 3.4, beat ? c : 's3').ball(0, Y, 6, 2.4, beat > 1 ? b : c).haze(b, 0, Y, 10, 4.4, f, 4); }
+            else p.line('s4', -6, Y - 2, 1, Y + 1).line('s4', 1, Y + 1, 5, Y - 1);
+            for (const d of [-1, 1]) {                                                                             // fire bowls stand at the back, clear of the way in
+                p.part(q => { q.rect(S, d * 14 - 1.5, Y - 9, 3, 8); q.rect(S, d * 14 - 3, Y - 11, 6, 2); });
+                if (!used) p.part(q => { q.poly([a, b, c], [d * 14 - 2.6, Y - 11], [d * 14 - 1 + (f % 2), Y - 17 - f % 2], [d * 14 + 2.6, Y - 11]); });
+            }
+            if (used) return;
+            const y = Y - 21 + beat;                                                                                // the arrow
+            p.part(q => { q.rect('w', -2, y - 6, 4, 6); q.poly('w', [-6, y - 1], [6, y - 1], [0, y + 6]); q.rect(b, -1, y - 5, 2, 5); q.poly(b, [-3.4, y], [3.4, y], [0, y + 4]); });
+            p.dots(a, [-7, 5, -4, 8][f], [-10, -14, -17, -12][f] + 2, [6, -8, 3, -5][f], [-16, -12, -11, -18][f]);
         });
     }
     static grave(pile) {
@@ -1556,7 +1569,7 @@ class GameMap {
         g.fillStyle = PAL.ink;
         for (let j = -2; j <= 2; j++) for (let i = -w; i < w; i++) if ((i + j + 64) % 2 === 0 && (i / w) ** 2 + (j / 2.6) ** 2 < 1) g.fillRect(X + i, Y + j, 1, 1);
         const img = HeroSprite.frame(player, F.view, anim, f);
-        BattleScene.put(g, img, F.flip ? X - (HeroSprite.W - HeroSprite.OX) : X - HeroSprite.OX, Y - HeroSprite.OY - lift, F.flip);
+        FightStage.put(g, img, F.flip ? X - (HeroSprite.W - HeroSprite.OX) : X - HeroSprite.OX, Y - HeroSprite.OY - lift, F.flip);
     }
 
     // =========================================================================
