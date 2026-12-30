@@ -1,8 +1,6 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.1';
-// Earlier versions whose saves are identical in format: everything from 0.4.11 to 0.6.1 only changed graphics and sound, so older heroes carry on.
-const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.6.0', '0.5.0', '0.4.11', '0.4.10'];
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.2';
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -366,17 +364,16 @@ class GameController {
     loadSavedGameState() {
         if (typeof localStorage === 'undefined') return null;
         try {
-            const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-            if (!raw) return null;
-            const parsed = JSON.parse(raw.replaceAll('Fire Beatle', 'Fire Beetle'));     // the name's old spelling, kept with fallen heroes
-            if (!parsed || typeof parsed !== 'object' || !parsed.player) return null;
-            // Ignore saves from any incompatible (or unversioned) version — start fresh from naming screen!
-            if (!COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion)) {
+            const saved = JSON.parse(localStorage.getItem(SAVE_STORAGE_KEY));
+            const shops = JSON.parse(localStorage.getItem(SAVE_SHOPS_STORAGE_KEY));
+            if (!saved?.player || saved.gameVersion !== CURRENT_GAME_VERSION ||
+                (shops && shops.gameVersion !== CURRENT_GAME_VERSION)) {
                 this.clearSavedGameState();
                 return null;
             }
-            return parsed;
+            return saved;
         } catch (err) {
+            this.clearSavedGameState();
             return null;
         }
     }
@@ -384,13 +381,8 @@ class GameController {
     loadSavedTownShops() {
         if (typeof localStorage === 'undefined') return null;
         try {
-            const raw = localStorage.getItem(SAVE_SHOPS_STORAGE_KEY);
-            if (!raw) return null;
-            const parsed = JSON.parse(raw);
-            if (!parsed || !COMPATIBLE_SAVE_VERSIONS.includes(parsed.gameVersion) || !parsed.townShops) {
-                return null;
-            }
-            return parsed.townShops;
+            const shops = JSON.parse(localStorage.getItem(SAVE_SHOPS_STORAGE_KEY));
+            return shops?.gameVersion === CURRENT_GAME_VERSION ? shops.townShops : null;
         } catch (err) {
             return null;
         }

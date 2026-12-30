@@ -4,6 +4,7 @@ Whenever code, balance, UI, or asset changes are made to **Ashes of Oakhaven**:
 
 1. **Always Bump the Version Number**
    - Increment `GAME_VERSION` in `entity.js` on every change so players automatically refresh cleanly (mismatched save versions start fresh rather than loading stale state).
+   - Only the exact current version can load. On any version mismatch, clear hero and shop saves together. Do not migrate saves or keep an allowlist of older versions. Preserve sound and speed settings.
    - Keep `<title>` and every `?v=<version>` asset query string in `index.html` (and any version references in `main.js` or test scripts) synced to the exact same version string.
 
 2. **Verify Before Publishing**
