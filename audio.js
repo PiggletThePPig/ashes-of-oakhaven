@@ -1,4 +1,4 @@
-// audio.js - chiptune sound: two pulse channels, one triangle, one noise, as on an 8-bit console
+// audio.js - sound in the manner of a 16/32-bit console: soft reed and flute leads, plucked chords, round bass, small drum kit
 //
 // SONGS: one letter-note per step ("-" holds, "." rests), bars divided by "|". Chords drive the bass and the
 // quick broken chords behind the tune. All tunes and effects were written for this game.
@@ -135,36 +135,76 @@ class SoundManager {
         return !this.muted;
     }
 
-    // ---- the four voices ----
+    // ---- instruments for the music ----
+    // parts: strength of each overtone. open/close: how bright a note starts and ends, in multiples of its pitch, never above top (Hz).
+    // attack, release: seconds. keep: loudness held after the start; 0 = plucked, dies away by itself. detune: cents, one layer each
+    static INSTRUMENTS = {
+        reed:  { parts: [1, 0.46, 0.3, 0.14, 0.09, 0.05, 0.03], open: 5, close: 2.6, top: 2600, attack: 0.014, release: 0.07, keep: 0.62, detune: [-4, 4], vibrato: 7 },
+        flute: { parts: [1, 0.24, 0.1, 0.04], open: 4, close: 2.4, top: 2300, attack: 0.024, release: 0.09, keep: 0.72, detune: [0, 5], vibrato: 9 },
+        harp:  { parts: [1, 0.5, 0.26, 0.14, 0.07], open: 6, close: 1.5, top: 2400, attack: 0.004, release: 0.16, keep: 0, detune: [0] },
+        bass:  { parts: [1, 0.55, 0.28, 0.14, 0.07], open: 7, close: 3, top: 700, attack: 0.008, release: 0.05, keep: 0.7, detune: [0] }
+    };
+    note(name, t, f, dur, vol, out) {
+        const c = this.ctx, I = SoundManager.INSTRUMENTS[name], g = c.createGain(), lp = c.createBiquadFilter(), end = t + dur + I.release;
+        const peak = vol * Math.min(1, (620 / f) ** 0.5), bright = (k) => Math.max(f * 1.1, Math.min(I.top, f * k));      // the ear hears high notes as louder, so they are played softer
+        lp.type = 'lowpass'; lp.Q.value = 0.4;
+        lp.frequency.setValueAtTime(bright(I.open), t); lp.frequency.exponentialRampToValueAtTime(bright(I.close), t + dur);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + I.attack);
+        if (I.keep) { g.gain.linearRampToValueAtTime(peak * I.keep, t + Math.max(I.attack * 2, dur * 0.45)); g.gain.linearRampToValueAtTime(peak * I.keep * 0.8, t + Math.max(I.attack * 2.1, dur)); g.gain.linearRampToValueAtTime(0, end); }
+        else g.gain.exponentialRampToValueAtTime(peak * 0.004, end);
+        lp.connect(g); g.connect(out);
+        let sway = null;
+        if (I.vibrato && dur > 0.32) {                     // long notes begin straight and then waver a little
+            const lfo = c.createOscillator(); sway = c.createGain(); lfo.frequency.value = 5.2;
+            sway.gain.setValueAtTime(0, t + 0.16); sway.gain.linearRampToValueAtTime(I.vibrato, t + 0.4);
+            lfo.connect(sway); lfo.start(t); lfo.stop(end + 0.02);
+        }
+        const mixed = I.detune.length > 1 ? c.createGain() : lp;
+        if (mixed !== lp) { mixed.gain.value = 1 / I.detune.length; mixed.connect(lp); }
+        for (const cents of I.detune) {
+            const o = c.createOscillator(); o.setPeriodicWave(this.wave(name)); o.frequency.value = f; o.detune.value = cents;
+            if (sway) sway.connect(o.detune);
+            o.connect(mixed); o.start(t); o.stop(end + 0.02);
+        }
+    }
+    // K = low thump, S = snare, h = tick
+    drum(kind, t, out) {
+        if (kind === 'K') this.voice('sine', t, 150, 46, 0.16, 0.5, out);
+        if (kind === 'S') { this.voice('noise', t, 0.8, 0.55, 0.13, 0.12, out); this.voice('triangle', t, 210, 150, 0.07, 0.1, out); }
+        if (kind === 'h') this.voice('noise', t, 1.7, 0, 0.04, 0.045, out);
+    }
+
+    // ---- simple voices for the effects ----
+    // Pulse shapes with their harsh upper overtones rounded off, and the instruments above
     wave(kind) {
         if (!this._waves) this._waves = {};
         if (!this._waves[kind]) {
-            const duty = { square: 0.5, pulse: 0.25, thin: 0.125 }[kind], n = 40, re = new Float32Array(n), im = new Float32Array(n);
-            for (let k = 1; k < n; k++) re[k] = 2 / (k * Math.PI) * Math.sin(k * Math.PI * duty);
+            const I = SoundManager.INSTRUMENTS[kind], duty = { square: 0.5, pulse: 0.25, thin: 0.125 }[kind] || 0.5, n = I ? I.parts.length + 1 : 24, re = new Float32Array(n), im = new Float32Array(n);
+            for (let k = 1; k < n; k++) if (I) im[k] = I.parts[k - 1]; else re[k] = 2 / (k * Math.PI) * Math.sin(k * Math.PI * duty) / (1 + (k / 6) ** 2);
             this._waves[kind] = this.ctx.createPeriodicWave(re, im);
         }
         return this._waves[kind];
     }
     noiseBuffer() {
         if (!this._noise) {
-            // One-bit noise from a shift register, like the console chips
+            // Smooth noise: random points three samples apart, joined by lines
             const rate = this.ctx.sampleRate, b = this.ctx.createBuffer(1, rate, rate), d = b.getChannelData(0);
-            let r = 1;
-            for (let i = 0; i < d.length; i++) { if (i % 3 === 0) r = (r >> 1) | (((r ^ (r >> 1)) & 1) << 14); d[i] = r & 1 ? 0.6 : -0.6; }
+            let from = 0, to = 0;
+            for (let i = 0; i < d.length; i++) { if (i % 3 === 0) { from = to; to = Math.random() * 2 - 1; } d[i] = from + (to - from) * (i % 3) / 3; }
             this._noise = b;
         }
         return this._noise;
     }
-    // One voice: pitch slides in steps from f0 to f1, loudness falls in 8 steps
+    // One voice: pitch glides from f0 to f1, loudness rises at once and then falls away
     voice(kind, t, f0, f1, dur, vol, out = this.outputNode, hold = 0) {
-        const c = this.ctx, g = c.createGain(), noise = kind === 'noise';
+        const c = this.ctx, g = c.createGain(), lp = c.createBiquadFilter(), noise = kind === 'noise', rise = Math.min(0.005, dur * 0.2);
         const src = noise ? c.createBufferSource() : c.createOscillator(), pitch = noise ? src.playbackRate : src.frequency;
-        if (noise) { src.buffer = this.noiseBuffer(); src.loop = true; } else if (kind === 'triangle') src.type = 'triangle'; else src.setPeriodicWave(this.wave(kind));
-        const n = f1 && f1 !== f0 ? Math.max(2, Math.min(40, Math.round(dur * 60))) : 1;
-        for (let i = 0; i < n; i++) pitch.setValueAtTime(f0 * ((f1 || f0) / f0) ** (n > 1 ? i / (n - 1) : 0), t + dur * i / n);
-        for (let i = 0; i < 8; i++) g.gain.setValueAtTime(vol * (1 - Math.max(0, i / 8 - hold) / (1 - hold || 1)), t + dur * i / 8);
-        g.gain.setValueAtTime(0, t + dur);
-        src.connect(g); g.connect(out);
+        if (noise) { src.buffer = this.noiseBuffer(); src.loop = true; } else if (kind === 'triangle' || kind === 'sine') src.type = kind; else src.setPeriodicWave(this.wave(kind));
+        if (!noise) vol *= Math.min(1, (900 / Math.max(f0, f1 || 0)) ** 0.5);      // high tones are played softer, as in the music
+        pitch.setValueAtTime(f0, t); if (f1 && f1 !== f0) pitch.exponentialRampToValueAtTime(f1, t + dur);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + rise); g.gain.setValueAtTime(vol, t + Math.max(rise, dur * Math.min(0.9, hold))); g.gain.linearRampToValueAtTime(0, t + dur);
+        lp.type = 'lowpass'; lp.Q.value = 0.4; lp.frequency.value = noise ? 6500 : 3400;
+        src.connect(lp); lp.connect(g); g.connect(out);
         src.start(t); src.stop(t + dur + 0.02);
     }
     // A short effect: list of [voice, start, from Hz, to Hz, length, loudness]
@@ -210,7 +250,11 @@ class SoundManager {
             def.ready = true; def.notes = def.lead.split('|').flatMap(b => b.trim().split(/\s+/)); def.bars = def.chords.split(' ');
             def.tones = def.bars.map(ch => { const m = /^([A-G][#b]?)(m?)$/.exec(ch), r = noteHz(m[1] + '3'); return [r, r * 2 ** ((m[2] ? 3 : 4) / 12), r * 2 ** (7 / 12)]; });
         }
-        const bus = this.ctx.createGain(), step = this.places[name] || 0, t = this.ctx.currentTime; bus.connect(this.outputNode);
+        const bus = this.ctx.createGain(), step = this.places[name] || 0, t = this.ctx.currentTime;
+        // Everything passes one gentle treble filter, with a short soft echo for a sense of room
+        const air = this.ctx.createBiquadFilter(), room = this.ctx.createDelay(0.5), wet = this.ctx.createGain();
+        air.type = 'lowpass'; air.Q.value = 0.4; air.frequency.value = 4200; room.delayTime.value = 0.13; wet.gain.value = 0.16;
+        bus.connect(air); bus.connect(room); room.connect(wet); wet.connect(air); air.connect(this.outputNode);
         if (step) { bus.gain.setValueAtTime(0.06, t); bus.gain.linearRampToValueAtTime(0.42, t + 0.5); } else bus.gain.value = 0.42;
         this.song = { name, def, bus, step, at: this.ctx.currentTime + 0.08, steps: def.steps || 8, len: 30 / def.bpm };
     }
@@ -221,30 +265,26 @@ class SoundManager {
     }
     playStepOf(s, t) {
         const { def, bus, len, steps } = s, total = def.notes.length, i = s.step % total, second = Math.floor(s.step / total) % 2, bar = Math.floor(i / steps), k = i % steps, [r, third, fifth] = def.tones[bar % def.tones.length];
-        // Tune, with a quiet echo; the second time round it uses the thinner voice
+        // Tune, with a quiet echo; the second time round a flute takes over from the reed
         const n = def.notes[i];
         if (n !== '-' && n !== '.') {
             let hold = 1; while (def.notes[(i + hold) % total] === '-' && i + hold < total) hold++;
             const dur = Math.min(hold * len * 0.94, 1.4);
-            this.voice(second ? 'thin' : 'pulse', t, noteHz(n), 0, dur, 0.13, bus, 0.35);
-            this.voice('thin', t + len * 1.5, noteHz(n), 0, dur * 0.7, 0.035, bus);
+            this.note(second ? 'flute' : 'reed', t, noteHz(n), dur, 0.2, bus);
+            this.note('flute', t + len * 1.5, noteHz(n), dur * 0.7, 0.035, bus);
         }
         // Broken chords, two notes per step
         const tones = [r * 2, third * 2, fifth * 2, third * 2];
-        for (const h of [0, 1]) this.voice('square', t + h * len / 2, tones[(k * 2 + h) % 4], 0, len * 0.42, def.bass === 'drive' ? 0.03 : 0.034, bus);
+        for (const h of [0, 1]) this.note('harp', t + h * len / 2, tones[(k * 2 + h) % 4], len * 0.5, def.bass === 'drive' ? 0.065 : 0.075, bus);
         // Bass
-        const low = (f, d) => this.voice('triangle', t, f / 2, 0, len * d, 0.3, bus, 0.6);
+        const low = (f, d) => this.note('bass', t, f / 2, len * d, 0.32, bus);
         const B = def.bass;
         if (B === 'drive') low(k === 7 ? fifth : k % 4 === 3 ? r * 2 : r, 0.85);
         else if (B === 'long') { if (k === 0) low(r, 3.6); else if (k === 4) low(fifth, 3.4); }
         else if (B === 'waltz') { if (k === 0) low(r, 1.9); else if (k === 4) low(fifth, 1.5); }
         else if (B === 'march') { if (k % 2 === 0) low(k === 4 ? fifth : r, 1.2); }
         else if (k === 0 || k === 3) low(r, 1.6); else if (k === 4 || k === 6) low(fifth, 1.4);
-        // Drums: K = low thump, S = snare, h = tick
-        const D = { light: 'K.h.S.h.', soft: 'K...h...', sand: 'K.hhS.hS', march: 'K.SSK.S.', waltz: 'K.h.h.', rock: 'KhShKKSh', heavy: 'KKShKKSS' }[def.drums][k];
-        if (D === 'K') this.voice('triangle', t, 170, 45, 0.11, 0.42, bus);
-        if (D === 'S') this.voice('noise', t, 0.9, 0.6, 0.11, 0.09, bus);
-        if (D === 'h') this.voice('noise', t, 2.4, 0, 0.035, 0.045, bus);
+        this.drum({ light: 'K.h.S.h.', soft: 'K...h...', sand: 'K.hhS.hS', march: 'K.SSK.S.', waltz: 'K.h.h.', rock: 'KhShKKSh', heavy: 'KKShKKSS' }[def.drums][k], t, bus);
     }
 
     // ---- effects ----

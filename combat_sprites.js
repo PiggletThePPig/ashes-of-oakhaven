@@ -201,8 +201,7 @@ class GearArt {
     static id(item) {
         if (!item) return '';
         if (item.isGoodmanKnife) return 'goodman_knife';
-        const raw = String(item.templateId || item.canonicalTemplateId || item.catalogId || item.id || '').toLowerCase();
-        return (typeof LEGACY_TEMPLATE_ID_ALIASES !== 'undefined' && LEGACY_TEMPLATE_ID_ALIASES[raw]) || raw;
+        return String(item.templateId || item.canonicalTemplateId || item.catalogId || item.id || '').toLowerCase();
     }
     static ramps(item) {
         const region = (item && item.region) || ['Plains', 'Forest', 'Desert', 'Hills', 'Mountains'][Math.max(0, Math.min(4, ((item && Number(item.tier)) || 1) - 1))];
@@ -217,7 +216,8 @@ class GearArt {
         if (!id || id === 'fists') return 'punch';
         return 'swing';
     }
-    static weapon(p, id, r) {
+    // busy: a bow or sling without its resting string (the fighter's hand draws it), or a tome lying open
+    static weapon(p, id, r, busy = false) {
         const { metal: M, wood: W, trim: T, gem: G } = r, blade = (w, len, tip = 2) => p.poly(M, [-w / 2, -2], [-w / 2, -len + tip], [0, -len], [w / 2, -len + tip], [w / 2, -2]);
         const grip = (len = 3) => p.line(W[1], 0, -1, 0, len - 1), guard = (w, c = T) => p.line(c, -w, -2, w, -2);
         const pole = (top, bottom) => p.line(W[0], -0.5, -top, -0.5, bottom).line(W[2], 0.5, -top, 0.5, bottom);
@@ -227,7 +227,7 @@ class GearArt {
             case 'dagger': blade(3, 9, 3); grip(); guard(2); return;
             case 'spell_dagger': p.limb(M, [0, -2, 1.4], [1, -4, 1.4], [-1, -7, 1.3], [0.5, -10, 0.7]); grip(); guard(2); p.dot(0, -2, G); return;
             case 'rapier': p.line(M[0], 0, -14, 0, -2).line(M[1], 1, -11, 1, -2); grip(); p.ball(0.5, -1, 3, 1.6, [T, T, M[2]]); return;
-            case 'scimitar': p.poly(M, [-1, -2], [-1.5, -7], [0, -11], [4, -14], [3, -9], [2, -5], [2, -2]); grip(); guard(2); return;
+            case 'scimitar': p.poly(M, [-2, -2], [-2, -5], [-3, -9], [-4, -14], [0, -11], [1.5, -7], [1, -2]); grip(); guard(2); return;      // the bulging edge leads the cut, the tip sweeps back
             case 'longsword': blade(4, 18, 3); p.line(M[2], 0, -14, 0, -3); grip(5); guard(4); p.dot(0, 4, G); return;
             case 'twinblade': p.poly(M, [-1.5, -4], [-1.5, -12], [0, -15], [1.5, -12], [1.5, -4]); p.poly(M, [-1.5, 4], [-1.5, 12], [0, 15], [1.5, 12], [1.5, 4]); p.line(W[1], 0, -3, 0, 3); p.line(T, -2, -4, 2, -4).line(T, -2, 4, 2, 4); return;
             case 'hammer': pole(9, 3); p.rect(M, -4, -13, 8, 5); return;
@@ -236,11 +236,12 @@ class GearArt {
             case 'great_axe': pole(18, 6); p.poly(M, [1, -17], [6, -19], [8, -13], [6, -8], [1, -11]); p.poly(M, [-1, -17], [-6, -19], [-8, -13], [-6, -8], [-1, -11]); return;
             case 'spear': pole(15, 9); p.poly(M, [-2, -15], [0, -21], [2, -15], [0, -13]); p.line(T, -1, -13, 1, -13); return;
             case 'runed_glaive': pole(12, 9); p.poly(M, [-2, -11], [-2, -17], [1, -22], [4, -20], [3, -14], [2, -11]); p.dots(G, 0, -14, 0, -17); return;
-            case 'hunting_sling': p.limb(W, [0, 2, 1], [0, -2, 1]); p.line(W[1], -1, -3, -3, -8).line(W[1], 1, -3, 3, -8); p.line('d2', -3, -8, 3, -8); return;
+            case 'hunting_sling': p.limb(W, [0, 2, 1], [0, -2, 1]); p.line(W[1], -1, -3, -3, -8).line(W[1], 1, -3, 3, -8); if (!busy) p.line('d2', -3, -8, 3, -8); return;
             case 'composite_bow': case 'great_bow': case 'arcane_bow': {
                 const h = id === 'great_bow' ? 12 : 9, c = id === 'arcane_bow' ? [G, 'p2', 'p3'] : W;
                 p.limb(c, [-2, -h, 0.8], [2, -h * 0.55, 1.2], [3, 0, 1.4], [2, h * 0.55, 1.2], [-2, h, 0.8]);
-                p.line('w', -2, -h, -2, h); p.dot(3, 0, T); if (id !== 'composite_bow') p.dots(id === 'arcane_bow' ? 'c1' : M[1], 1, -h + 3, 1, h - 4);
+                if (!busy) p.line('w', -2, -h, -2, h);
+                p.dot(3, 0, T); if (id !== 'composite_bow') p.dots(id === 'arcane_bow' ? 'c1' : M[1], 1, -h + 3, 1, h - 4);
                 return;
             }
             case 'staff': pole(12, 8); p.ball(0, -14, 2.6, 2.6, ['w', G, 'p3']); p.dots(T, -3, -12, 2, -12); return;
@@ -248,7 +249,12 @@ class GearArt {
             case 'great_staff': pole(16, 9); p.limb(W, [-4, -20, 1], [-3, -16, 1.2], [0, -15, 1.3], [3, -16, 1.2], [4, -20, 1]); p.ball(0, -19, 2.6, 2.6, ['w', G, 'c3']); return;
             case 'archmage_staff': pole(16, 9); p.poly([T, 'y3', 'y4'], [0, -25], [2, -21], [6, -20], [2, -17], [0, -13], [-2, -17], [-6, -20], [-2, -21]); p.ball(0, -19, 2, 2, ['w', 'p1', 'p2']); return;
             case 'relic_sword': p.poly([M[0], G, 'p3'], [-1.5, -2], [-2, -11], [0, -15], [2, -11], [1.5, -2]); p.line('w', 0, -12, 0, -4); grip(); guard(3); p.dot(0, -2, 'w'); return;
-            case 'tome': p.rect(['r2', 'p3', 'p4'], -4, -8, 9, 9); p.rect('w', -3, 0, 8, 1); p.line(T, -3, -8, -3, 0); p.ball(1, -4, 2, 2, [T, G, T]); return;
+            case 'tome':
+                if (busy) {
+                    p.poly(['r2', 'p3', 'p4'], [-8, -7], [0, -5], [8, -7], [8, 1], [0, 3], [-8, 1]); p.poly(['w', 'w', 'd1'], [-7, -7], [0, -5], [0, 1], [-7, 0]).poly(['w', 'w', 'd1'], [7, -7], [0, -5], [0, 1], [7, 0]);
+                    p.line('d3', 0, -5, 0, 1).line(G, -5, -4, -2, -3).line(G, -5, -2, -3, -1).line(G, 2, -3, 5, -4).line(G, 3, -1, 5, -2); return;
+                }
+                p.rect(['r2', 'p3', 'p4'], -4, -8, 9, 9); p.rect('w', -3, 0, 8, 1); p.line(T, -3, -8, -3, 0); p.ball(1, -4, 2, 2, [T, G, T]); return;
             default: blade(3, 12, 3); p.line(M[2], 0, -9, 0, -3); grip(); guard(2);
         }
     }
@@ -288,7 +294,7 @@ class HeroSprite {
         if (anim === 'death') return set([{ x: -2, bob: 1, blink: true, wa: 60 }, { x: -2, bob: 3, blink: true, near: 0.2, wa: 90, legs: [2, -3] }, { fall: 0.8, blink: true, near: 0.9, wa: 100 }, { fall: 1.45, blink: true, near: 0.4, wa: 160 }, { fall: 1.57, blink: true, near: 0.2, wa: 175 }][Math.min(4, f)]);
         // attacks, six frames each: wind-up, wind-up, strike, follow through, follow through, recover
         if (style === 'shoot') return set([{ near: 1.2, far: 1.5, draw: 1 }, { near: 1.1, far: 1.55, draw: 3, x: -1 }, { near: 1.0, far: 1.57, draw: 5, x: -1 }, { near: 1.2, far: 1.57, draw: 0, x: -2, fx: 'loose' }, { near: 0.9, far: 1.5, draw: 0, x: -1, fx: 'loose2' }, { near: 0.6, far: 1.1, draw: 0 }][f]);
-        if (style === 'sling') return set([{ near: 2.4, wa: -40 }, { near: 3.0, wa: 60 }, { near: 3.4, wa: -120 }, { near: 1.6, wa: 90, x: 2, fx: 'stone' }, { near: 1.2, wa: 120, x: 2, fx: 'stone2' }, { near: 0.6, wa: 40 }][f]);
+        if (style === 'sling') return set([{ near: 1.4, far: 1.5, draw: 1 }, { near: 1.2, far: 1.55, draw: 3, x: -1 }, { near: 1.0, far: 1.57, draw: 5, x: -1 }, { near: 1.2, far: 1.57, x: -2, fx: 'stone' }, { near: 0.9, far: 1.5, x: -1, fx: 'stone2' }, { near: 0.6, far: 1.1 }][f]);
         if (style === 'cast') return set([{ near: 1.6, wa: 0, bob: 1 }, { near: 2.3, wa: -10, bob: -1, fx: 'charge' }, { near: 2.5, wa: -5, bob: -1, fx: 'charge2' }, { near: 1.5, wa: 45, x: 2, fx: 'bolt' }, { near: 1.4, wa: 50, x: 2, fx: 'bolt2' }, { near: 0.8, wa: 30 }][f]);
         if (style === 'thrust') return set([{ near: -0.5, wa: 80, x: -1, legs: [1, -1] }, { near: -0.9, wa: 85, x: -2, legs: [1, -1] }, { near: 1.55, wa: 90, x: 5, legs: [4, -4], fx: 'jab' }, { near: 1.5, wa: 90, x: 5, legs: [4, -4] }, { near: 1.0, wa: 80, x: 3, legs: [2, -2] }, { near: 0.6, wa: 45, x: 1 }][f]);
         if (style === 'punch') return set([{ near: -0.8, x: -1 }, { near: -1.2, x: -2, legs: [1, -1] }, { near: 1.6, x: 5, legs: [4, -4], fx: 'jab' }, { near: 1.5, x: 5, legs: [4, -4] }, { near: 0.9, far: 1.4, x: 3, legs: [2, -2] }, { near: 0.5, x: 1 }][f]);
@@ -409,16 +415,27 @@ class HeroSprite {
         chop: { idle: [6.5, 6.5, 46], attack: [[-5, -1.5, -12, -1, 0, -1, 0], [-5.5, -7, -46, -3, 0, -2, 1], [9, 2, 94, 6, 1, -5, 4, 'swing'], [7.5, 7, 118, 6, 2, -5, 4, 'swing2'], [7, 7.5, 106, 4, 1, -3, 3], [6.5, 7, 64, 1]] },
         thrust: { idle: [7, 6, 66], attack: [[0, 6, 82, -1, 0, -1, 0], [-5, 4.5, 90, -4, 1, -2, 1], [9.5, 2.5, 91, 8, 1, -6, 5, 'jab'], [9.5, 3, 91, 8, 1, -6, 5], [7, 5, 84, 4, 0, -3, 3], [7, 6, 72, 1]] },
         pole: { idle: [2, 8, 58], attack: [[-1, 7, 82, -1, 0, -1, 0], [-5, 6, 89, -4, 1, -2, 1], [7, 4.5, 91, 8, 1, -6, 5, 'jab'], [6.5, 5, 91, 8, 1, -6, 5], [4, 6.5, 82, 4, 0, -3, 3], [2.5, 7.5, 66, 1]] },
-        cast: { idle: [7.5, 6, 30], attack: [[8.5, 6, 24, 0, 1], [-2.5, -7, -6, -1, -1, 0, 0, 'charge'], [9.5, 4.5, 58, 3, 0, -3, 2, 'flash'], [9.5, 5, 62, 3, 0, -3, 2], [8, 4, 46, 1], [7.5, 5.5, 36]] },
-        sling: { idle: [5.5, 7.5, 168], attack: [[-5, -5, -60, -1], [-5, -7.5, 200, -2, 0, -1, 0], [9.5, -1, 118, 4, 0, -4, 3, 'flash'], [8.5, 4, 140, 4, 1, -4, 3], [5, 7, 160, 2], [5.5, 7.5, 168]] },
-        shoot: { idle: [4, 7.5, 14], attack: [[7, 2, 0, 0], [3, 1.5, 0, -1, 0, -2, 1], [0, 1.5, 0, -2, 0, -2, 2, 'flash'], [-5, 0.5, 0, -2, 0, -2, 2], [0, 5, 5, -1], [4, 7, 10]] },
-        punch: { idle: [8, 3, 0], attack: [[1, 5, 0, -1], [-5, 4, 0, -3, 1, -2, 1], [9.7, 1.5, 0, 9, 0, -6, 5, 'jab'], [9.5, 2, 0, 9, 0, -6, 5], [7, 4, 0, 4, 0, -3, 3], [8, 3, 0, 1]] }
+        // casting: gather light (frame 1), then send it at the foe (frame 2)
+        cast: { idle: [7.5, 6, 30], attack: [[8, 5, 14, 0, 1], [-2.5, -7, -6, -1, -1, 0, 0, 'charge'], [9.5, 3.5, 58, 4, 0, -3, 2, 'flash'], [9.5, 4, 62, 4, 0, -3, 2, 'fade'], [8, 4.5, 46, 1], [7.5, 5.5, 36]] },
+        wand: { idle: [8, 5.5, 38], attack: [[6, 3, 10, 0, 1], [-1.5, -6.5, -28, -1, -1, 0, 0, 'charge'], [9.8, 0.5, 84, 4, 0, -4, 3, 'flash'], [9.6, 2, 96, 4, 0, -4, 3, 'fade'], [8, 4.5, 60, 2], [8, 5.5, 42]] },
+        blade: { idle: [7, 6, 40], attack: [[5, 4, 14, 0, 1], [-1.5, -7, 4, -1, -1, 0, 0, 'charge'], [9.6, 1, 88, 4, 0, -4, 3, 'flash'], [9.5, 1.5, 90, 4, 0, -4, 3, 'fade'], [8, 5, 68, 2], [7, 6, 46]] },
+        tome: { idle: [6.5, 5.5, 12], attack: [[6, 4, 0, 0, 1], [6, 3.5, 0, -1, -1, 0, 0, 'charge'], [5, 4.5, 0, 3, 0, -3, 2, 'flash'], [5, 4.5, 0, 3, 0, -3, 2, 'fade'], [6, 5, 4, 1], [6.5, 5.5, 12]] },
+        // the far hand holds the bow or sling out in front; the near hand draws back to the shoulder or cheek and lets go on frame 2
+        sling: { idle: [4, 7.5, 14], attack: [[7, -1.5, 0, 0], [1, -2.5, 0, -1, 0, -2, 1], [-1, -2, 0, -2, 0, -2, 2, 'loose'], [-2.5, 3, 0, -2, 0, -2, 2], [0, 5, 0, -1], [4, 7, 10]] },
+        shoot: { idle: [4, 7.5, 14], attack: [[7, 1.5, 0, 0], [0.5, 1.5, 0, -1, 0, -2, 1], [-1, 3, 0, -2, 0, -2, 2, 'loose'], [-3, 4, 0, -2, 0, -2, 2], [0, 5, 0, -1], [4, 7, 10]] },
+        punch: { idle: [8, 1.5, 0], attack: [[2, 4, 0, -1], [-4, 4, 0, -3, 1, -2, 1], [9.9, 1, 0, 9, 0, -6, 5, 'jab'], [9.6, 1.5, 0, 9, 0, -6, 5], [7, 3, 0, 4, 0, -3, 3], [8, 1.5, 0, 1]] }
     };
+    // Free hand of someone reading from a tome: lifted to gather light, then pushed out, palm first. Also carries an off-hand wand or staff
+    static PALM = [[5, 3], [7.5, -5.5], [9.6, 0], [9.5, 1], [7, 4], [4, 7.5]];
+    static OFF_ANGLE = [20, -8, 66, 70, 58, 48];
+    // From the grip to the business end of each weapon
+    static TIP = { spear: 21, runed_glaive: 21, great_axe: 18, war_hammer: 18, longsword: 18, twinblade: 15, axe: 13, hammer: 13, rapier: 14, scimitar: 14, dagger: 9, spell_dagger: 10, goodman_knife: 9, staff: 14, great_staff: 19, archmage_staff: 19, mystic_wand: 9, relic_sword: 15 };
     static LONG = /spear|glaive|great_axe|war_hammer|great_staff|archmage_staff|^staff$|twinblade/;
     static stance(anim, f, style, wid) {
-        const S = HeroSprite.STANCES[wid && /spear|glaive/.test(wid) ? 'pole' : style === 'swing' && /axe|hammer|longsword|twinblade/.test(wid || '') ? 'chop' : style] || HeroSprite.STANCES.swing;
+        const S = HeroSprite.STANCES[wid && /spear|glaive/.test(wid) ? 'pole' : style === 'swing' && /axe|hammer|longsword|twinblade/.test(wid || '') ? 'chop' : style === 'cast' && { mystic_wand: 'wand', relic_sword: 'blade', tome: 'tome' }[wid] || style] || HeroSprite.STANCES.swing;
         const o = (hx, hy, wa, x = 0, low = 0, nf = 0, ff = 0, fx = null) => ({ hx, hy, wa, x, low, nf, ff, fx, fall: 0, shut: false, far: null, lift: [0, 0] }), I = S.idle, with_ = (b, e) => Object.assign(b, e);
-        if (anim === 'attack') return o(...S.attack[f]);
+        if (anim === 'attack') return with_(o(...S.attack[f]), wid === 'tome' ? { far: HeroSprite.PALM[f] } : {});
+        if (anim === 'offcast') { const c = HeroSprite.STANCES.cast.attack[f]; return with_(o(I[0], I[1], I[2], ...c.slice(3)), { far: HeroSprite.PALM[f], off: HeroSprite.OFF_ANGLE[f] }); }      // a spell from the weapon in the other hand
         if (anim === 'walk' || anim === 'fly') return with_(o(I[0], I[1], I[2] + 4), [{ nf: 3, ff: -3 }, { nf: 1, ff: -1, low: -1, lift: [0, 1] }, { nf: -3, ff: 3 }, { nf: -1, ff: 1, low: -1, lift: [1, 0] }][f % 4]);
         if (anim === 'hit') return with_(o(I[0] - 4, I[1] + (f ? 0 : -1), I[2] - (f ? 25 : 45), f ? -3 : -4, 1, 2, -1), { shut: true, far: [3, f ? 2 : -2], back: 1 });
         if (anim === 'dodge') return with_(o(I[0] - 1, I[1], I[2] + 15, [-5, -9, -4][f], [2, 3, 1][f], [-2, -4, -1][f], [2, 3, 1][f]), { lift: f === 1 ? [1, 0] : [0, 0] });
@@ -428,30 +445,31 @@ class HeroSprite {
         if (anim === 'death') return with_(o(...[[-1, 5, 60, -2, 1], [1, 6, 90, -3, 4, -2, 2], [2, 7, 110], [2, 7, 150], [2, 7, 165]][f]), { shut: true, fall: [0, 0, 0.8, 1.45, 1.57][f], far: [2, 7] });
         return with_(o(...I), { low: f % 4 >= 2 ? 1 : 0, shut: f === 7 });
     }
-    // Elbow for a hand at H: both halves of the arm keep their length, so the arm bends instead of stretching
-    static elbow([x, y], [hx, hy], L, bend) {
+    // Elbow for a hand at H: both halves of the arm keep their length, so the arm bends instead of stretching.
+    // bend 1 is how an arm folds on someone facing right: elbow behind a hanging hand, below an outstretched one, in front of a raised one
+    static elbow([x, y], [hx, hy], L, bend = 1) {
         const dx = hx - x, dy = hy - y, d = Math.max(0.01, Math.hypot(dx, dy)), h = Math.sqrt(Math.max(0, L * L - d * d / 4));
         return [x + dx / 2 - dy / d * h * bend, y + dy / 2 + dx / d * h * bend];
     }
     static paintBattle(player, anim, f, light = null) {
         const k = HeroSprite.kit(player), g = k.gear, mh = g.mainHand, oh = g.offHand, wid = GearArt.id(mh) || 'fists', style = GearArt.style(mh), wr = GearArt.ramps(mh);
         const P = HeroSprite.stance(anim, f, style, wid), p = new Px(HeroSprite.BW, HeroSprite.BH, HeroSprite.BX, HeroSprite.BY), top = P.low, lit = (slot, fn) => p.part(fn, light === slot ? 'y2' : 'ink');
-        const isArrows = !!oh && HeroBattlerRenderer.isItemArrows(oh), isShield = !!oh && HeroBattlerRenderer.isItemShield(oh), isBow = style === 'shoot', long = HeroSprite.LONG.test(wid), two = !oh && (long || wid === 'longsword' || !!(mh && mh.isTwoHanded && !isBow));
+        const isArrows = !!oh && HeroBattlerRenderer.isItemArrows(oh), isShield = !!oh && HeroBattlerRenderer.isItemShield(oh), isBow = style === 'shoot', held = isBow || style === 'sling', aim = held && anim === 'attack' && f < 5, long = HeroSprite.LONG.test(wid), two = !held && !oh && (long || wid === 'longsword' || !!(mh && mh.isTwoHanded));
         p.move(P.x, 0);
         if (P.fall) p.move(8 * P.fall / 1.57, -4 * P.fall / 1.57).turn(-P.fall);
         const cr = g.chest ? GearArt.ramps(g.chest) : null, cid = GearArt.id(g.chest), robe = /archmage_robe|spellsword/.test(cid), plate = /citadel|titan|inquisitor_plate|skirmisher_cui/.test(cid);
         const torso = !g.chest ? k.shirt : robe ? cr.cloth : plate ? cr.metal : cr.leather, sleeve = !g.chest ? k.shirt : plate ? cr.metal : robe ? cr.cloth : k.shirt;
         const legRamp = g.legs ? (/plate_cuisses|vanguard|inquisitor_greaves|skirmisher_tass/.test(GearArt.id(g.legs)) ? GearArt.ramps(g.legs).metal : GearArt.ramps(g.legs).cloth) : [k.pants[0], k.pants[0], k.pants[1]];
         const footRamp = g.feet ? (/iron_greaves|brawler|inquisitor|skirmisher/.test(GearArt.id(g.feet)) ? GearArt.ramps(g.feet).metal : GearArt.ramps(g.feet).leather) : k.shoe;
-        const SN = [-5, -16.5 + top], SF = [4.5, -17 + top], reach = ([x, y], [hx, hy], L = 10.6) => { const d = Math.hypot(hx - x, hy - y); return d > L ? [x + (hx - x) * L / d, y + (hy - y) * L / d] : [hx, hy]; };
-        let HN = reach(SN, [SN[0] + P.hx, SN[1] + P.hy]), wa = P.wa * Math.PI / 180, along = (d) => [HN[0] + Math.sin(wa) * d, HN[1] - Math.cos(wa) * d];
-        let HF = P.far ? [SF[0] + P.far[0], SF[1] + P.far[1]] : isShield ? [SF[0] + 7, SF[1] + 6.5] : style === 'punch' ? [SF[0] + (anim === 'attack' && f > 1 && f < 5 ? 1 : 6), SF[1] + 4] : [SF[0] + 3.5, SF[1] + 8];
+        const SN = [-4.4, -16 + top], SF = [4, -16.4 + top], reach = ([x, y], [hx, hy], L = 10.6) => { const d = Math.hypot(hx - x, hy - y); return d > L ? [x + (hx - x) * L / d, y + (hy - y) * L / d] : [hx, hy]; };
+        let HN = reach(SN, [SN[0] + P.hx + (two && P.hy < -1 ? 2 : 0), SN[1] + P.hy]), wa = P.wa * Math.PI / 180, along = (d) => [HN[0] + Math.sin(wa) * d, HN[1] - Math.cos(wa) * d];
+        let HF = P.far ? [SF[0] + P.far[0], SF[1] + P.far[1]] : isShield ? [SF[0] + 7, SF[1] + 6.5] : style === 'punch' ? (anim === 'attack' && f > 1 && f < 5 ? [SF[0] + 3, SF[1] + 3.5] : [SF[0] + 6.5, SF[1] + 1]) : [SF[0] + 3, SF[1] + 8.4];
         // Both hands stay on a two-handed weapon, also when guarding or struck. A twinblade is held by the short grip between its blades
         if (two && (!P.far || P.guard || anim === 'hit')) { const t = along(wid === 'twinblade' ? -2.5 : P.hy < -1 ? -4 : long ? 5.5 : -2.5); HF = reach(SF, t, 11.5); }
-        if (isBow) {                                       // the far hand holds the bow, the near hand draws the string
-            const aim = anim === 'attack' && f < 5;
-            HF = aim ? [SF[0] + 8.5, SF[1] + 2] : P.far ? HF : [SF[0] + 6, SF[1] + 6]; wa = (aim ? 0 : 22) * Math.PI / 180;
+        if (held) {                                        // the far hand holds the bow or sling, the near hand draws it. An arrow lies level with the drawing hand, a sling's band above the grip
+            HF = aim ? (isBow ? [SF[0] + 8.5, SN[1] + 1.5] : [SF[0] + 8, SF[1] + 5]) : P.far ? HF : [SF[0] + 6, SF[1] + 6]; wa = (aim ? 0 : 22) * Math.PI / 180;
         }
+        const offAngle = (P.off !== undefined ? P.off : anim === 'attack' && f > 1 && f < 5 ? 95 : 48) * Math.PI / 180;
         const wings = () => { if (!k.wings || P.fall) return; const u = [-9, -4, 3, -3][f % 4] * 0.45 - 4; for (const d of [1, -1]) lit('wings', q => { q.poly(['w', 'y1', 'd2'], [d * 2 - 2, -11 + top], [d * 9 - 3, -17 + top + u], [d * 18 - 4, -14 + top + u * 1.4], [d * 14 - 3, -7 + top + u], [d * 8 - 3, -5 + top], [d * 3 - 2, -6 + top]); }); };
         const cloak = () => { if (!g.back) return; const r = GearArt.ramps(g.back), id = GearArt.id(g.back), C = /fortress/.test(id) ? r.metal : r.cloth, sw = P.x * 0.7 + (f % 4 > 1 ? 1 : 0); lit('cloak', q => { q.poly(C, [-6, -19 + top], [3, -19 + top], [2, -2.5], [-4, -2], [-11 - sw, -3]); q.line(BUILD_ACCENT(id) || r.trim, -10 - sw, -4, 1, -3); }); };
         const quiver = () => { if (isArrows) lit('offHand', q => q.at(-6.5, -17 + top, -0.45, z => GearArt.quiver(z, GearArt.id(oh), GearArt.ramps(oh)))); };
@@ -460,22 +478,29 @@ class HeroSprite {
             lit('trousers', q => q.limb(legRamp, [hx, -8.5 + top * 0.6, 2.4], [(hx + x) / 2 + 0.8, -5.5 + y * 0.6 + top * 0.3, 2.1], [x, -2.4 + y, 1.7]));
             lit('boots', q => { q.poly(footRamp, [x - 2, -3.4 + y], [x + 1.6, -3.4 + y], [x + 3.6, -1.6 + y], [x + 3.6, y], [x - 2, y]); if (g.feet && BUILD_ACCENT(GearArt.id(g.feet))) q.line(BUILD_ACCENT(GearArt.id(g.feet)), x - 2, -3 + y, x + 1, -3 + y); });
         };
-        const arm = (S, H, bend) => p.part(q => { const E = HeroSprite.elbow(S, H, 5.4, bend); q.limb(sleeve, [...S, 2.1], [...E, 1.7]); q.limb(sleeve, [...E, 1.7], [...H, 1.4]); q.ball(H[0], H[1], 1.9, 1.8, k.skin); });
+        const arm = (S, H, bend = 1) => p.part(q => {
+            const E = HeroSprite.elbow(S, H, 5.4, bend), d = Math.max(0.01, Math.hypot(H[0] - E[0], H[1] - E[1])), u = (H[0] - E[0]) / d, v = (H[1] - E[1]) / d, bare = style === 'punch', r = bare ? 2.3 : 1.9;
+            q.limb(sleeve, [...S, 2.3], [...E, 1.8]); q.limb(sleeve, [...E, 1.8], [H[0] - u * 1.2, H[1] - v * 1.2, 1.4]);
+            q.ball(H[0], H[1], r, r * 0.94, k.skin);
+            if (bare) q.line(k.skin[1], H[0] + u * 0.8 - v * 1.2, H[1] + v * 0.8 + u * 1.2, H[0] + u * 0.8 + v * 0.8, H[1] + v * 0.8 - u * 0.8);      // curled fingers, across the end of the forearm
+        });
         const weapon = () => {
             if (!mh || wid === 'fists') return;
-            const H = isBow ? HF : HN;
+            const H = held ? HF : HN, drawn = aim && f < 2;
             lit('mainHand', q => q.at(H[0], H[1], wa, z => {
-                if (isBow) {
-                    const hh = wid === 'great_bow' ? 12 : 9, pull = anim === 'attack' && f < 3 ? Math.max(0, H[0] - 2 - HN[0]) : 0;
-                    z.move(-3, 0); GearArt.weapon(z, wid, wr);
-                    if (pull) { z.line('ink', -2, -hh + 1, -2, hh - 1).line('w', -2, -hh, -1 - pull, 0).line('w', -1 - pull, 0, -2, hh); if (f < 2) z.line('d2', -1 - pull, 0, 7, 0).dots('w', 8, 0, 7, -1, 7, 1); }
-                } else GearArt.weapon(z, wid, wr);
+                if (isBow) z.move(-3, 0);
+                GearArt.weapon(z, wid, wr, drawn || (wid === 'tome' && anim === 'attack' && f < 5));
+                if (!drawn) return;
+                const x = HN[0] - HF[0], y = HN[1] - HF[1];
+                if (isBow) { const hh = wid === 'great_bow' ? 12 : 9, magic = wid === 'arcane_bow'; z.line('w', -2, -hh, x + 3, y).line('w', x + 3, y, -2, hh).line(magic ? 'c1' : 'd2', x + 3, y, 8, y).dots(magic ? 'p1' : 'w', 9, 0, 8, -1, 8, 1); }
+                else { z.line('d2', -3, -8, x + 1, y).line('d2', 3, -8, x + 1, y); z.ball(x + 2.6, y, 1.8, 1.8, ['s1', 's2', 's3']); }
             }));
         };
+        const fingers = () => p.ball(HF[0], HF[1] + (isBow ? 1 : 0), 1.6, 1.5, k.skin);      // close over the grip
         const offhand = () => {
             if (!oh || isArrows) return;
             if (isShield) lit('offHand', q => q.at(HF[0] + 1, HF[1], 0, z => { z.scale(P.guard ? 1.1 : 0.9, P.guard ? 1.1 : 1); GearArt.shield(z, GearArt.id(oh), GearArt.ramps(oh)); }));
-            else lit('offHand', q => q.at(HF[0], HF[1], (anim === 'attack' && f > 1 && f < 5 ? 95 : 48) * Math.PI / 180, z => GearArt.weapon(z, GearArt.id(oh), GearArt.ramps(oh))));
+            else lit('offHand', q => q.at(HF[0], HF[1], offAngle, z => GearArt.weapon(z, GearArt.id(oh), GearArt.ramps(oh))));
         };
         const body = () => lit('chest', q => {
             q.poly(torso, [-5.5, -17.5 + top], [-2, -19 + top], [4, -19 + top], [5.5, -16.5 + top], [4, -8 + top], [-4, -8 + top], [-5.5, -13 + top]);
@@ -508,28 +533,37 @@ class HeroSprite {
             p.restore();
         };
         const hairBack = () => { if (!(g.head && HeroBattlerRenderer.isItemEnclosedHelm(g.head))) p.part(q => { q.save().move(1, top - 5); HeroSprite.hair(q, k, 'battle', true); q.restore(); }); };
-        const raised = !isBow && P.hy < -3;                // a weapon swung back passes behind the head
+        const raised = !held && P.hy < -3;                 // a weapon swung back passes behind the head
+        const across = HF[0] < SF[0] + 2 ? -1 : 1;         // the far arm reaching back to a two-handed grip keeps its elbow out in front of the chest
         wings(); cloak(); quiver(); hairBack(); leg(false);
         if (raised) weapon();
-        if (isBow) { arm(SF, HF, -1); weapon(); p.ball(HF[0], HF[1] + 1, 1.5, 1.4, k.skin); } else if (!two) { if (!isShield) offhand(); arm(SF, HF, -1); }      // fingers close over the grip
-        leg(true); body(); neck(); if (two && P.hy >= -3) { head(); weapon(); arm(SF, HF, -1); } else { if (two) arm(SF, HF, -1); head(); }
+        if (held) { arm(SF, HF); if (!aim) { weapon(); fingers(); } } else if (!two) { if (!isShield) offhand(); arm(SF, HF); }
+        leg(true); body(); neck(); if (two && P.hy >= -3) { head(); weapon(); arm(SF, HF, across); } else { if (two) arm(SF, HF, across); head(); }
+        if (aim) { weapon(); fingers(); }                  // a drawn string passes in front of the chest
         if (isShield) offhand();
-        if (!raised && !two && !isBow) weapon();
-        arm(SN, HN, style === 'punch' ? -1 : HN[1] < SN[1] ? 1 : -1);
+        if (!raised && !two && !held) weapon();
+        arm(SN, HN, aim && HN[1] < SN[1] && HN[0] < SN[0] + 3 ? -1 : 1);      // drawing to the cheek lifts the elbow behind
         if (g.ring) p.dot(Math.floor(HF[0]), Math.floor(HF[1]), light === 'ring' ? 'w' : GearArt.ramps(g.ring).trim);
         p.outline(light === 'all' ? 'y2' : 'ink');
-        const tip = { spear: 21, runed_glaive: 21, great_axe: 18, war_hammer: 18, longsword: 18, twinblade: 15, axe: 13, hammer: 13, rapier: 14, scimitar: 14, dagger: 9, spell_dagger: 10, goodman_knife: 9 }[wid] || 12;
+        const tip = HeroSprite.TIP[wid] || 12, off = P.off !== undefined;
+        // Where a shot leaves from: bow, sling fork, the reader's open palm, or the end of the staff, wand or blade
+        const from = held ? [HF[0] + (isBow ? 7 : 4), HF[1] - (isBow ? 0 : 7)] : wid === 'tome' && !off ? [HF[0] + (P.fx === 'charge' ? 1 : 4), HF[1] - (P.fx === 'charge' ? 4 : 0)] : off ? [HF[0] + Math.sin(offAngle) * (HeroSprite.TIP[GearArt.id(oh)] || 12), HF[1] - Math.cos(offAngle) * (HeroSprite.TIP[GearArt.id(oh)] || 12)] : along(tip);
+        p.muzzle = p.pt(...from);
         if (P.fx === 'swing' || P.fx === 'swing2') {       // the blade's path, thick where it is now and thin where it has been
             const R = Math.hypot(HN[0] - SN[0], HN[1] - SN[1]) + tip - 1, [a0, a1] = P.fx === 'swing' ? [-2.5, 0.05] : [-0.5, 0.75];
             for (let a = a0; a < a1; a += 0.02) { const w = Math.max(1, Math.round(6.4 * (a - a0) / (a1 - a0) * (P.fx === 'swing' ? 1 : 0.6))); for (let i = 0; i < w; i++) { const [x, y] = p.pt(SN[0] + Math.cos(a) * (R - i), SN[1] + Math.sin(a) * (R - i)); if (!p.get(Math.floor(x), Math.floor(y))) p.put(Math.floor(x), Math.floor(y), i < w / 2 ? 'w' : 'b1'); } }
         }
         if (P.fx === 'jab') for (const [y, l] of [[-3, 6], [3, 6]]) { const e = along(style === 'punch' ? 4 : tip - 2); p.line('w', (style === 'punch' ? HN[0] + 4 : e[0]) - l - 3, HN[1] + y, (style === 'punch' ? HN[0] + 4 : e[0]) - 3, HN[1] + y); }
-        if (P.fx === 'charge') { const e = along(wid === 'tome' ? 6 : tip + 3), G = wr.gem === 's1' ? 'b2' : wr.gem; for (let i = 0; i < 8; i++) { const a = i * 0.785; p.dot(e[0] + Math.cos(a) * 6, e[1] + Math.sin(a) * 6, i % 2 ? 'w' : G); } }
+        const gem = off ? GearArt.ramps(oh).gem : wr.gem, G = gem === 's1' ? 'b2' : gem, spark = (r, c, turn = 0) => { for (let i = 0; i < 8; i++) { const a = i * 0.785 + turn; p.dot(Math.floor(from[0] + Math.cos(a) * r), Math.floor(from[1] + Math.sin(a) * r), i % 2 ? 'w' : c); } };
+        if (P.fx === 'charge') { spark(6, G); spark(4, G, 0.4); if (wid === 'tome' && !off) p.ball(from[0], from[1], 2, 2, ['w', 'w', G]); }      // light gathers
+        if (P.fx === 'flash') { for (let i = 0; i < 8; i++) { const a = i * 0.785, c = Math.cos(a), s = Math.sin(a), r = i % 2 ? 5 : 8; p.line(i % 2 ? G : 'w', from[0] + c * 3, from[1] + s * 3, from[0] + c * r, from[1] + s * r); } p.ball(from[0], from[1], 2.4, 2.4, ['w', 'w', G]); }      // and bursts out
+        if (P.fx === 'fade') spark(8, G, 0.4);
+        if (P.fx === 'loose') for (const y of [-3, 3]) p.line('w', from[0] + 1, from[1] + y, from[0] + 5, from[1] + y);
         return p;
     }
     static BW = 96; static BH = 74; static BX = 40; static BY = 60;
     static battle(player, anim, f, light = null) {
-        return FrameStore.get(`hero:${HeroSprite.signature(player)}:battle:${anim}:${f}:${light || ''}:${player && player.eyesGlow ? 1 : 0}`, () => HeroSprite.paintBattle(player, anim, f, light).canvas());
+        return FrameStore.get(`hero:${HeroSprite.signature(player)}:battle:${anim}:${f}:${light || ''}:${player && player.eyesGlow ? 1 : 0}`, () => { const p = HeroSprite.paintBattle(player, anim, f, light), c = p.canvas(); c.muzzle = p.muzzle; return c; });
     }
 
     // One finished frame, feet at (OX, OY)
@@ -564,16 +598,23 @@ class HeroSprite {
                 lit('boots', q => { const x = hx + dx; q.rect(footRamp, x - 2, -3 - lift, side ? 5 : 4, 3); if (g.feet && BUILD_ACCENT(GearArt.id(g.feet))) q.line(BUILD_ACCENT(GearArt.id(g.feet)), x - 2, -3 - lift, x + 1, -3 - lift); });
             }
         };
-        const SH = side ? [0, -12 + top] : [-4.5, -12 + top], FS = side ? [1, -12 + top] : [4.5, -12 + top], len = 6;
+        const SH = side ? [-0.5, -12.2 + top] : [-4.1, -12.2 + top], FS = side ? [1.5, -12.2 + top] : [4.1, -12.2 + top], len = 6;
         const hand = (S, a, dir) => [S[0] + Math.sin(a) * len * dir, S[1] + Math.cos(a) * len];
         const armAng = side ? P.near : P.near * 0.55, farAng = side ? P.far : P.far * 0.55;
         const nearHand = hand(SH, armAng, side ? 1 : -1), farHand = hand(FS, farAng, 1);
-        const arm = (S, H) => p.part(q => { q.limb(sleeve, [...S, 1.9], [(S[0] + H[0]) / 2, (S[1] + H[1]) / 2, 1.6]); q.limb(sleeve, [(S[0] + H[0]) / 2, (S[1] + H[1]) / 2, 1.6], [...H, 1.3]); q.ball(H[0], H[1], 1.6, 1.6, k.skin); });
-        const isBow = style === 'shoot';
+        // Elbows fold backward from the side, and outward from the front and back
+        const arm = (S, H) => p.part(q => { const E = HeroSprite.elbow(S, H, 3.3, side ? 1 : (S[0] < 0) === (H[1] >= S[1]) ? 1 : -1); q.limb(sleeve, [...S, 2], [...E, 1.6]); q.limb(sleeve, [...E, 1.6], [...H, 1.3]); q.ball(H[0], H[1], 1.6, 1.6, k.skin); });
+        const isBow = style === 'shoot' || style === 'sling';      // held in the far hand
         const weapon = () => {
             if (!mh || wid === 'fists') return;
             const H = isBow ? farHand : nearHand, ang = (isBow ? (anim === 'attack' ? 0 : 12) : side ? P.wa : -P.wa * (anim === 'walk' ? 0.4 : 1)) * Math.PI / 180;
-            lit('mainHand', q => q.at(H[0], H[1], ang, z => { if (isBow) z.move(-3, 0); GearArt.weapon(z, wid, wr); if (isBow && P.draw) { z.line('w', -2, -8, -2 - P.draw, 0).line('w', -2 - P.draw, 0, -2, 8).line('d2', -2 - P.draw, 0, 7, 0).dot(8, 0, 's1'); } }));
+            lit('mainHand', q => q.at(H[0], H[1], ang, z => {
+                if (style === 'shoot') z.move(-3, 0);
+                GearArt.weapon(z, wid, wr, isBow && !!P.draw);
+                if (!isBow || !P.draw) return;
+                if (style === 'sling') z.line('d2', -3, -8, -3 - P.draw, -7).line('d2', 3, -8, -3 - P.draw, -7).ball(-2 - P.draw, -7, 1.6, 1.6, ['s1', 's2', 's3']);
+                else { const hh = wid === 'great_bow' ? 12 : 9; z.line('w', -2, -hh, -2 - P.draw, 0).line('w', -2 - P.draw, 0, -2, hh).line('d2', -2 - P.draw, 0, 7, 0).dot(8, 0, 's1'); }
+            }));
         };
         const offhand = () => {
             if (!oh || isArrows) return;
@@ -638,7 +679,7 @@ class HeroSprite {
         if (fx === 'bolt2') p.ball(23, -13, 3, 3, ['w', 'w', G]).dots(G, 17, -13, 15, -15, 15, -11, 12, -13);
     }
 
-    static FRAMES = { idle: 8, walk: 4, fly: 4, cheer: 2, hit: 2, dodge: 3, block: 1, death: 5, attack: 6, stunned: 2 };
+    static FRAMES = { idle: 8, walk: 4, fly: 4, cheer: 2, hit: 2, dodge: 3, block: 1, death: 5, attack: 6, offcast: 6, stunned: 2 };
     static frame(player, view, anim, f, light = null) {
         return FrameStore.get(`hero:${HeroSprite.signature(player)}:${view}:${anim}:${f}:${light || ''}:${player && player.eyesGlow ? 1 : 0}`, () => HeroSprite.paint(player, view, anim, f, light).canvas());
     }
@@ -726,11 +767,12 @@ class CreatureArt {
         return [rest[0] - (o.step ? o.s * 0.03 : 0), rest[1] + o.b * 0.03, rest[2] + (o.step ? o.s * 3 : o.s)];
     }
     // Shoulder, elbow, hand. The arm has a fixed length and bends at the elbow.
-    static joint([x, y], [hx, hy], len, bend) {
+    // Creatures face left, so bend -1 is how their arms fold: elbow behind a hanging hand, below an outstretched one, in front of a raised one
+    static joint([x, y], [hx, hy], len, bend = -1) {
         const dx = hx - x, dy = hy - y, d = Math.max(0.01, Math.hypot(dx, dy)), L = len / 2, h = Math.sqrt(Math.max(0, L * L - d * d / 4));
         return [x + dx / 2 - dy / d * h * bend, y + dy / 2 + dx / d * h * bend];
     }
-    static arm(p, S, H, c, bend = 1) {
+    static arm(p, S, H, c, bend = -1) {
         const E = CreatureArt.joint(S, H, c.len, bend), r = c.r;
         p.part(q => { q.limb(c.upper, [...S, r], [...E, r * 0.86]); q.limb(c.fore || c.upper, [...E, r * 0.9], [...H, r * 0.72]); if (c.cuff) c.cuff(q, E, H); q.ball(H[0], H[1], r * 0.98, r * 0.94, c.fist || c.fore || c.upper); });
         return E;
@@ -749,20 +791,20 @@ class CreatureArt {
             p.part(q => { q.limb(legs, [d * tw * 0.5, hip - 1 + o.b, r], [x + (d < 0 ? -0.6 : 0.4), hip * 0.55 - lift * 0.6, r * 0.95], [x, -2 - lift, r * 0.8]); q.poly(feet, [x - footW * 0.72, -lift], [x - footW * 0.6, -2.4 - lift], [x - footW * 0.1, -3.6 - lift], [x + footW * 0.42, -3.4 - lift], [x + footW * 0.46, -lift]); });
         }
         const [gx, gy, deg] = c.raise && o.anim === 'attack' && o.f === 1 ? c.raise : CreatureArt.grip(o, c.rest), back = deg > 20, a = deg * Math.PI / 180;
-        const S1 = [-tw - 0.5 + lunge, sh + r], S2 = [tw + 0.5 + lunge, sh + r], sleeve = c.sleeve || skin, A = { len: arm, r, upper: sleeve, fore: c.fore || skin, fist: c.fist || skin, cuff: c.cuff };
+        const S1 = [-tw + 0.4 + lunge, sh + r * 0.85], S2 = [tw - 0.2 + lunge, sh + r * 0.85], sleeve = c.sleeve || skin, A = { len: arm, r, upper: sleeve, fore: c.fore || skin, fist: c.fist || skin, cuff: c.cuff };
         const H1 = [S1[0] + gx * arm + (c.two ? tw * 0.5 : 0), S1[1] + gy * arm];
         const at = (d) => [H1[0] - Math.sin(a) * d, H1[1] + Math.cos(a) * d];
         let H2 = c.two ? at(r * 2.1) : o.anim === 'attack' ? [S2[0] + arm * [0.3, 0.1, 0.62, 0.55, 0.4, 0.3][o.f], S2[1] + arm * [0.6, 0.7, 0.4, 0.5, 0.62, 0.66][o.f]] : [S2[0] + arm * 0.24, S2[1] + arm * (0.72 + o.s * 0.02)];
         if (c.two) { const d = Math.hypot(H2[0] - S2[0], H2[1] - S2[1]); if (d > arm * 1.12) H2 = [S2[0] + (H2[0] - S2[0]) * arm * 1.12 / d, S2[1] + (H2[1] - S2[1]) * arm * 1.12 / d]; }
         const weapon = () => { if (c.weapon) p.part(q => q.at(H1[0], H1[1], a, z => c.weapon(z))); };
         const torso = () => p.part(q => { q.poly(top, [-tw - 1 + lunge, sh + 1.5], [-tw * 0.5 + lunge, sh - 0.6], [tw * 0.6 + lunge, sh - 0.6], [tw + 1 + lunge, sh + 1.5], [tw * 0.85, hip + o.b + 1], [-tw * 0.85, hip + o.b + 1]); if (c.belly) c.belly(q, sh, lunge); });
-        if (!c.two) CreatureArt.arm(p, S2, H2, A, 1);
+        if (!c.two) { CreatureArt.arm(p, S2, H2, A); if (r >= 3) CreatureArt.knuckles(p, H2, 90, r, (c.fist || c.fore || skin)[(c.fist || c.fore || skin).length - 1]); }
         if (c.behind) c.behind(p, sh, lunge);
         if (back) weapon();
         torso();
         const drawHead = () => { if (head) { p.save().move(lunge * 1.6 - 0.5, sh + sag); head(p, hr); p.restore(); } };
-        if (back) { CreatureArt.arm(p, S1, H1, A, 1); if (c.two) CreatureArt.arm(p, S2, H2, A, 1); drawHead(); }
-        else { drawHead(); weapon(); if (c.two) CreatureArt.arm(p, S2, H2, A, 1); CreatureArt.arm(p, S1, H1, A, gy < 0.2 ? -1 : -1); }
+        if (back) { CreatureArt.arm(p, S1, H1, A); if (c.two) CreatureArt.arm(p, S2, H2, A); drawHead(); }
+        else { drawHead(); weapon(); if (c.two) CreatureArt.arm(p, S2, H2, A); CreatureArt.arm(p, S1, H1, A); }
         if (c.weapon) CreatureArt.knuckles(p, H1, deg, r, (c.fist || skin)[(c.fist || skin).length - 1]);
         return { H1, H2, sh, hip, lunge };
     }
@@ -836,8 +878,8 @@ const wolf = (alpha) => (p, o) => {
 const goblin = (rich) => (p, o) => {
     if (rich) p.part(q => { q.ball(11, -13 + o.b, 9, 10, ['e3', 'e5', 'e6']); q.line('d2', 6, -20 + o.b, 15, -20 + o.b); q.dots('y2', 8, -23 + o.b, 10, -24 + o.b, 12, -23 + o.b, 9, -22 + o.b, 13, -22 + o.b, 11, -22 + o.b).dots('y1', 10, -23 + o.b, 13, -23 + o.b); });
     K.biped(p, o, {
-        skin: HIDE.goblin, top: ['e4', 'e6', 'e7'], legs: ['e5', 'e6', 'e7'], feet: HIDE.goblin, tw: 4.5, th: 10, leg: 6, r: 2.1, arm: 10, footW: 6, raise: [-1.05, -0.4, 14],
-        weapon: z => { z.line('e6', 0, 3, 0, -3, 2); z.poly(['w', 's1', 's3'], [-1, -3], [-1.5, -13], [3.5, -13], [4, -5], [2, -3]); z.dot(2, -11, 'ink'); },
+        skin: HIDE.goblin, top: ['e4', 'e6', 'e7'], legs: ['e5', 'e6', 'e7'], feet: HIDE.goblin, tw: 4.5, th: 10, leg: 6, r: 2.1, arm: 10, footW: 6, raise: [-0.9, -0.42, 14],
+        weapon: z => { z.scale(-1, 1); z.line('e6', 0, 3, 0, -3, 2); z.poly(['w', 's1', 's3'], [-1, -3], [-1.5, -13], [3.5, -13], [4, -5], [2, -3]); z.dot(2, -11, 'ink'); },
         belly: (q, sh) => { q.line('y2', -4, sh + 8, 3, sh + 8); q.dots('d2', -1, sh + 2, 0, sh + 4); },
         head: (p) => {
             for (const d of [1, -1]) p.part(q => { q.poly(HIDE.goblin, [d * 4, -7], [d * 14, -12], [d * 13, -8], [d * 5, -3]); q.line('k2', d * 6, -6, d * 11, -9); if (d < 0) q.dots('y2', -14, -9, -14, -8); });
@@ -878,7 +920,7 @@ const CREATURES = {
         const B = HIDE.bone, y = -11, sh = -25 + o.b, l = o.a > 0 ? -2 : 0;
         for (const d of [1, -1]) p.part(q => { q.limb(B, [d * 2, y, 1.4], [d * 3 + d * o.s * 0.4, y / 2, 1.3], [d * 3.5 + d * o.s * 0.8, -1, 1.1]); q.line('d1', d * 3.5 + d * o.s * 0.8 - 3, -1, d * 3.5 + d * o.s * 0.8 + 1, -1, 1.6); });
         p.part(q => { q.poly(['r3', 'r4', 'e8'], [-5, sh], [8, sh], [10, -8 + o.s], [5, -9], [2, -7], [-2, -10]); });
-        const [gx, gy, deg] = K.grip(o, [-0.5, 0.6, -26]), SH = [-6 + l, sh + 1], H = [SH[0] + gx * 12, SH[1] + gy * 12], EL = K.joint(SH, H, 12, gy < -0.3 ? 1 : -1);
+        const [gx, gy, deg] = K.grip(o, [-0.5, 0.6, -26]), SH = [-5.2 + l, sh + 1.2], H = [SH[0] + gx * 12, SH[1] + gy * 12], EL = K.joint(SH, H, 12);
         const sword = () => p.part(q => q.at(H[0], H[1], deg * Math.PI / 180, z => { z.scale(-1, 1); GearArt.weapon(z, 'scimitar', { metal: ['w', 's1', 's3'], wood: ['e4', 'e6', 'e7'], trim: 'y4', gem: 'r2' }); }));
         if (deg > 20) sword();
         p.part(q => { q.line('d1', 0, sh, 0, y, 2); q.limb(B, [-5 + l, sh + 1, 1.4], [5 + l, sh + 1, 1.4]); for (const i of [4, 7, 10]) q.limb(B, [-4.5 + l * 0.5, sh + i, 0.9], [0, sh + i + 1, 1], [4.5, sh + i, 0.9]); q.ball(0, y - 0.5, 3.6, 1.8, B); });
@@ -904,7 +946,7 @@ const CREATURES = {
         const leaves = (q, x, y, r) => { q.ball(x, y, r, r * 0.74, ['g3', 'g4', 'g5', 'f4']); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, c = Math.cos(a), t = Math.sin(a); q.poly(t < -0.2 ? 'g3' : t < 0.5 ? 'g4' : 'g5', [x + c * r * 0.75 - 1.6, y + t * r * 0.55], [x + c * (r + 2.4), y + t * (r * 0.74 + 2)], [x + c * r * 0.75 + 1.6, y + t * r * 0.55 + 1]); } q.dots('g2', Math.round(x - r * 0.4), Math.round(y - r * 0.4), Math.round(x - r * 0.1), Math.round(y - r * 0.5), Math.round(x + r * 0.2), Math.round(y - r * 0.2)); };
         const twig = (q, x, y, x2, y2, r) => q.limb(R, [x, y, r], [(x + x2) / 2 + 1, (y + y2) / 2 - 1, r * 0.8], [x2, y2, r * 0.5]);
         // Arms: a long branch with three twig fingers
-        const hand = (S, H, far) => { const E = K.joint(S, H, 27, far ? -1 : H[1] < S[1] - 6 ? 1 : -1); p.part(q => { q.limb(R, [...S, 3.6], [...E, 2.7]); q.limb(R, [...E, 2.9], [...H, 2.2]); twig(q, E[0], E[1], E[0] + 4, E[1] - 6, 1.2); }); p.part(q => { for (const [x, y] of [[-6, -5], [-8, 0], [-5, 5]]) q.limb(R, [...H, 1.7], [H[0] + x * 0.6, H[1] + y * 0.8, 1.2], [H[0] + x - (y ? 0 : 1), H[1] + y + 1, 0.6]); }); if (far) p.part(q => leaves(q, E[0] + 4, E[1] - 7, 3.2)); };
+        const hand = (S, H, far) => { const E = K.joint(S, H, 27); p.part(q => { q.limb(R, [...S, 3.6], [...E, 2.7]); q.limb(R, [...E, 2.9], [...H, 2.2]); twig(q, E[0], E[1], E[0] + 4, E[1] - 6, 1.2); }); p.part(q => { for (const [x, y] of [[-6, -5], [-8, 0], [-5, 5]]) q.limb(R, [...H, 1.7], [H[0] + x * 0.6, H[1] + y * 0.8, 1.2], [H[0] + x - (y ? 0 : 1), H[1] + y + 1, 0.6]); }); if (far) p.part(q => leaves(q, E[0] + 4, E[1] - 7, 3.2)); };
         const G = o.anim === 'attack' ? [[-8, -12], [4, -24], [-25, 1], [-22, 10], [-17, 13], [-14, 11]][o.f] : o.anim === 'hit' ? [-10, 4] : o.anim === 'block' ? [-15, -4] : o.dead || sag ? [-7, 22] : [-15, 9 + o.s * 0.8];
         // Back boughs and crown
         p.part(q => { twig(q, 4, sh - 6, 17 + o.s * 0.4, sh - 21, 3); twig(q, 0, sh - 6, -3, sh - 24, 3); twig(q, -4, sh - 5, -16 + o.s * 0.4, sh - 17, 2.6); twig(q, 12, sh - 15, 23, sh - 14, 1.5); });
@@ -932,8 +974,8 @@ const CREATURES = {
         const R = ['p2', 'p3', 'p4'], S = ['g1', 'g2', 'g4'], sh = -21 + o.b, l = o.a > 0 ? -2 : 0, up = o.a < 0 ? 8 : 0;
         p.part(q => { q.line('e6', 10, sh - 10 + o.b, 10, -4, 2); q.poly(['d1', 'd2', 'd4'], [7, -7], [13, -7], [15, 0], [6, 0]); q.line('r2', 8, -7, 12, -7); });
         p.part(q => { q.poly(R, [-4 + l, sh], [5 + l, sh], [9, -2], [11 + o.s, 0], [-9 + o.s, 0], [-7, -5]); q.line('p4', 0, sh + 9, 1, -2).line('p4', 4, sh + 9, 6, -2); q.line('y2', -5, sh + 9, 6, sh + 9); q.rect('y1', -1, sh + 8, 3, 3); });
-        p.part(q => { q.limb(R, [6, sh + 3, 2.2], [10, sh + 8, 2.6]); q.ball(10.5, sh + 9.5, 1.6, 1.6, S); });
-        const H = [-12 + l * 2, sh + 7 - up]; p.part(q => { q.limb(R, [-5 + l, sh + 3, 2.2], [H[0] + 2, H[1], 2.6]); q.ball(H[0], H[1], 1.6, 1.6, S); });
+        p.part(q => { const A = [4.6 + l, sh + 2.6], B = [10.5, sh + 9.5]; q.limb(R, [...A, 2.2], [...K.joint(A, B, 11), 2.4], [B[0] - 0.6, B[1] - 1.2, 2.4]); q.ball(...B, 1.6, 1.6, S); });
+        const H = [-12 + l * 2, sh + (o.a > 0 ? 3 : 7) - up], S1 = [-3.6 + l, sh + 2.6], E1 = K.joint(S1, H, 11); p.part(q => { q.limb(R, [...S1, 2.2], [...E1, 2.4], [H[0] + 1.6, H[1], 2.4]); q.ball(H[0], H[1], 1.6, 1.6, S); });
         p.part(q => q.ball(H[0] - 2, H[1] - 5, 3 + (o.a < 0 ? 1.4 : 0), 3 + (o.a < 0 ? 1.4 : 0), ['w', 'c1', 'c2']));
         p.save().move(l * 1.5, sh);
         p.part(q => { q.rect(['s1', 's2', 's3'], -7, -7, 14, 9); }); p.part(q => { q.ball(0, -4.5, 5.6, 5.4, S); q.poly(S, [-4, -5], [-9, -1], [-3, -1]); }); K.eyes(p, o, -5, 1, -6, 'y2', 2, 2); if (!o.z) p.dots('r2', -5, -5, 1, -5); p.dot(-8, -2, 'g4'); o.m ? p.rect('r4', -3, 0, 4, 2) : p.line('ink', -4, 1, 0, 0);
@@ -945,15 +987,15 @@ const CREATURES = {
         for (const d of [1, -1]) p.part(q => { const f = o.fly * 1.6; q.poly(W, [d * 2, y - 2], [d * 14, y - 15 - f], [d * 19, y - 9 - f], [d * 12, y - 1]); q.poly(W, [d * 2, y], [d * 14, y + 3 + f * 0.5], [d * 12, y + 9 + f * 0.5], [d * 5, y + 5]); q.dots('p2', d * 14, y - 11 - f, d * 10, y + 4); });
         for (const d of [1, -1]) p.part(q => q.limb(S, [d * 1.6, y + 8, 1.3], [d * 2 + o.s * 0.6, y + 14, 1]));
         p.part(q => { q.poly(['g1', 'g2', 'g4'], [-3 + l, y - 3], [3 + l, y - 3], [6, y + 7], [3, y + 9], [0, y + 7], [-3, y + 9], [-6, y + 7]); });
-        p.part(q => q.limb(S, [3 + l, y - 1, 1.2], [7, y + 4, 1.1])); const H = [-9 + l * 2, y - 1 - (o.a < 0 ? 7 : 0)]; p.part(q => q.limb(S, [-3 + l, y - 1, 1.2], [...H, 1.1])); p.line('e4', H[0], H[1], H[0] - 3, H[1] - 6); p.part(q => q.poly(['y1', 'y2', 'y3'], [H[0] - 4, H[1] - 11], [H[0] - 2, H[1] - 8], [H[0] - 4, H[1] - 5], [H[0] - 6, H[1] - 8]));
+        const arm = (A, B) => p.part(q => q.limb(S, [...A, 1.3], [...K.joint(A, B, 8), 1.1], [...B, 1.1])); arm([2.6 + l, y - 1.6], [7, y + 4]); const H = [-9 + l * 2, y - 1 - (o.a < 0 ? 5 : 0)]; arm([-2.6 + l, y - 1.6], H); p.line('e4', H[0], H[1], H[0] - 3, H[1] - 6); p.part(q => q.poly(['y1', 'y2', 'y3'], [H[0] - 4, H[1] - 11], [H[0] - 2, H[1] - 8], [H[0] - 4, H[1] - 5], [H[0] - 6, H[1] - 8]));
         p.save().move(l * 1.4, y - 3); p.part(q => { q.ball(0, -5, 5.6, 5.2, S); }); p.part(q => { q.ball(0, -7.5, 6.2, 4.6, ['k1', 'k2', 'k3'], 0, [-99, -6]); q.limb(['k1', 'k2', 'k3'], [5, -7, 2], [7, -2 + o.b, 1.2]); q.dots('k2', -6, -6, -5, -5, 5, -6); q.dots('y2', 0, -12, -1, -12); }); K.eyes(p, o, -4, 1, -5, 'b4', 2, 2); if (!o.z) p.dots('b2', -4, -4, 1, -4); o.m ? p.dots('r3', -1, -1, 0, -1) : p.dots('r2', -1, -1); p.dots('k1', -5, -2, 3, -2); p.restore();
     }, after: (p, o) => { const k = o.f % 4; p.dots('y1', [-18, 14, -8, 20][k], [-12, -36, -40, -8][k], [16, -12, 22, -20][k], [-6, -6, -26, -30][k]); if (o.anim === 'attack' && o.f > 1 && o.f < 5) for (let i = 0; i < 5; i++) p.dots(i % 2 ? 'y1' : 'k1', -18 - o.f * 3 + i * 3, -24 + ((i * 5 + o.f * 3) % 9)); } },
     druid: { dies: 'fall', draw: (p, o) => {
         const R = ['g2', 'g3', 'g4', 'g5'], sh = -25 + o.b, l = o.a > 0 ? -2 : 0, up = o.a < 0 ? 7 : 0;
         p.part(q => { q.poly(R, [-6 + l, sh], [7 + l, sh], [11, -3], [13 + o.s, 0], [-11 + o.s, 0], [-9, -4]); q.poly(['e3', 'e5', 'e6'], [-3 + l, sh + 2], [2 + l, sh + 2], [3, 0], [-4, 0]); q.line('y2', -2, sh + 13, 1, sh + 13).line('g1', -8, -3, -5, -3).line('g1', 5, -3, 9, -3); });
-        p.part(q => { q.limb(R, [8, sh + 4, 3], [12, sh + 11, 3]); q.ball(12, sh + 13, 1.8, 1.8, ['e2', 'e3', 'e5']); });
+        p.part(q => { const A = [6.4 + l, sh + 3.4], B = [11.5, sh + 13]; q.limb(R, [...A, 2.8], [...K.joint(A, B, 13), 2.8], [B[0], B[1] - 1.8, 2.8]); q.ball(...B, 1.8, 1.8, ['e2', 'e3', 'e5']); });
         const H = [-13 + l * 2, sh + 8 - up]; p.part(q => q.at(H[0], H[1], o.a > 0 ? -0.5 : 0, z => { z.limb(HIDE.bark, [0, 15, 1.2], [0, -14, 1.3], [-3, -19, 1.2], [1, -22, 1]); z.limb(HIDE.bark, [0, -13, 1], [4, -17, 1], [3, -21, 0.8]); z.ball(0.5, -18, 2.4, 2.4, ['w', 'g1', 'g2']); z.dots('g2', 3, -9, 4, -10, -3, -5); }));
-        p.part(q => { q.limb(R, [-6 + l, sh + 4, 3], [H[0] + 2, H[1], 3]); q.ball(H[0], H[1], 1.8, 1.8, ['e2', 'e3', 'e5']); });
+        p.part(q => { const A = [-5.2 + l, sh + 3.4]; q.limb(R, [...A, 2.8], [...K.joint(A, H, 14), 2.8], [H[0] + 1.8, H[1], 2.6]); q.ball(H[0], H[1], 1.8, 1.8, ['e2', 'e3', 'e5']); });
         p.save().move(l * 1.5, sh);
         for (const d of [1, -1]) p.part(q => { q.limb(['d1', 'd2', 'd4'], [d * 4, -10, 1.3], [d * 9, -15, 1.2], [d * 9, -21, 0.8]); q.limb(['d1', 'd2', 'd4'], [d * 8, -14, 1], [d * 14, -17, 0.7]); });
         p.part(q => q.ball(0, -5.5, 6.4, 6.6, R)); p.part(q => { q.ball(-0.6, -4, 4.6, 4.4, ['e2', 'e3', 'e5']); q.poly(['w', 's1', 's2'], [-5, -3], [4, -3], [2, 5], [-1, 9], [-4, 5]); q.line('s1', -5, -7, -3, -6).line('s1', 1, -6, 3, -7); }); K.eyes(p, o, -4, 1, -6, 'g1', 2, 1); if (o.m) p.rect('r4', -2, -1, 3, 2); p.restore();
@@ -976,7 +1018,7 @@ const CREATURES = {
         for (const d of [1, -1]) { const r = o.a > 0 ? 6 : o.a < 0 ? -2 : 0, cx = -17 - r - (d < 0 ? 2 : -1), cy = y + (d > 0 ? -8 : 1) + (o.a < 0 ? -3 : 0); p.part(q => q.limb(R, [-7, y, 2], [-13, y + (d > 0 ? -5 : 2), 1.8], [cx + 3, cy, 1.8])); p.part(q => { q.ball(cx, cy, 5, 3.8, R); q.poly(R, [cx - 2, cy - 3], [cx - 9, cy - 3 - o.m], [cx - 4, cy]); q.poly(R, [cx - 2, cy + 3], [cx - 8, cy + 2 + o.m], [cx - 4, cy]); }); }
         p.part(q => q.ball(-8, y - 1, 4.8, 4.4, R)); if (o.z) p.line('ink', -12, y - 2, -10, y - 2).line('ink', -7, y - 2, -5, y - 2); else p.dots('ink', -12, y - 3, -11, y - 2, -10, y - 2, -7, y - 2, -6, y - 2, -5, y - 3).dots('r2', -11, y - 1, -7, y - 1).dots('ink', -10, y - 1, -6, y - 1); p.part(q => { q.limb(['r1', 'r2', 'r4'], [-11, y + 2, 1.2], [-14, y + 4 + o.m, 0.8]); q.limb(['r1', 'r2', 'r4'], [-7, y + 3, 1.2], [-9, y + 5 + o.m, 0.8]); });
     }, after: (p, o) => { if (o.anim === 'idle' && o.f === 1) p.dot(1, -26, 'g1'); } },
-    fire_beatle: { dies: 'sink', draw: (p, o) => {       // a horned beetle: long black shell split by glowing seams (the id keeps its first spelling so old saves load)
+    fire_beatle: { dies: 'sink', draw: (p, o) => {       // a horned beetle: long black shell split by glowing seams
         const R = ['s3', 's4', 's5', 'ink'], T = ['s2', 's4', 's5'], y = -12 + o.b * 0.7, l = o.a > 0 ? -4 : o.a < 0 ? 2 : 0, tilt = o.a > 0 ? -2 : o.a < 0 ? 1 : 0;
         const leg = (x, k, far) => { const st = k * o.s * (o.step ? 1.6 : 0.4), c = far ? ['s4', 's5', 'ink'] : ['s2', 's3', 's5'], u = far ? -1.5 : 0; p.part(q => { q.limb(c, [x, y + 3, 1.8], [x - 3 + st * 0.5, y - 1 + (far ? 2 : 4), 1.6], [x - 6 + st, -1 + u, 1]); q.dots('y3', x - 4 + Math.round(st * 0.5), Math.round(y + (far ? 1 : 3))); q.line(c[1], x - 6 + st, -1 + u, x - 9 + st, u); }); };
         leg(-7, -1, 1); leg(3, 1, 1); leg(13, -1, 1);
@@ -1031,10 +1073,10 @@ const CREATURES = {
     djinn: { dies: 'fade', draw: (p, o) => {
         const R = ['b1', 'b2', 'b3', 'b4'], y = -14 - o.fly, sh = y - 15, l = o.a > 0 ? -3 : 0;
         p.part(q => { q.limb(R, [0, y, 6], [3 + o.s, y + 5, 4], [-2 - o.s, y + 9, 2.6], [2, y + 12, 1.4]); q.line('b1', -4, y + 2, 3, y + 3).line('b1', -3, y + 7, 2, y + 6); });
-        const ar = o.a < 0 ? mix(1.0, 2.8, -o.a) : mix(1.0, 1.6, o.a), S = [-8 + l, sh + 3], H = [S[0] - Math.sin(ar) * 10, S[1] + Math.cos(ar) * 10];
-        p.part(q => { q.limb(R, [8 + l, sh + 3, 3.2], [14, sh + 8, 2.8], [10, sh + 12, 2.4]); q.rect(HIDE.gold, 11, sh + 8, 5, 3); });
+        const ar = o.a < 0 ? mix(1.0, 2.8, -o.a) : mix(1.0, 1.6, o.a), S = [-7.4 + l, sh + 2.8], H = [S[0] - Math.sin(ar) * 10, S[1] + Math.cos(ar) * 10], E = K.joint(S, H, 12);
+        p.part(q => { q.limb(R, [7.4 + l, sh + 2.8, 3.2], [13, sh + 7.5, 2.8], [10, sh + 12.5, 2.4]); q.ball(11.4, sh + 10.4, 2.8, 1.6, HIDE.gold); q.ball(9.8, sh + 13, 2.4, 2.4, R); });
         p.part(q => { q.poly(R, [-9 + l, sh], [9 + l, sh], [5, y + 1], [-5, y + 1]); q.line('b4', l, sh + 3, l, y - 3).line('b4', -5 + l, sh + 6, 5 + l, sh + 6); q.rect(HIDE.gold, -6, y - 1, 12, 3); q.dots('r2', -1, y, 0, y); });
-        p.part(q => { q.limb(R, [...S, 3.2], [(S[0] + H[0]) / 2 - 1, (S[1] + H[1]) / 2 + 1, 2.8], [...H, 2.6]); q.ball((H[0] * 3 + S[0]) / 4, (H[1] * 3 + S[1]) / 4, 3, 2, HIDE.gold); q.ball(...H, 2.6, 2.6, R); });
+        p.part(q => { q.limb(R, [...S, 3.2], [...E, 2.8], [...H, 2.4]); q.ball(mix(E[0], H[0], 0.55), mix(E[1], H[1], 0.55), 2.8, 2, HIDE.gold); q.ball(...H, 2.6, 2.6, R); });
         p.save().move(l * 1.5, sh); p.part(q => { q.ball(0, -5, 5.6, 5.8, R); q.poly(R, [5, -5], [10, -8], [6, -2]); q.poly(['s4', 's5', 'ink'], [-3, 0], [2, 0], [-1, 6]); }); p.part(q => { q.limb(['s4', 's5', 'ink'], [0, -11, 2], [3, -15, 1.8], [7 + o.s, -13, 1]); q.rect('y2', -2, -11, 4, 2); }); K.eyes(p, o, -5, 1, -7, 'y1', 2, 2); p.line('s5', -6, -8, -3, -7).line('s5', 4, -8, 1, -7); o.m ? p.rect('w', -3, -2, 5, 2) : p.line('b4', -3, -1, 1, -2); p.dot(7, -3, 'y2'); p.restore();
     }, after: (p, o) => { const k = o.f % 4; p.dots('y1', [-20, 18, -14, 20][k], [-6, -34, -44, -12][k]).dots('b1', [12, -16, 20, -6][k], [-3, -4, -26, -2][k]); if (o.anim === 'attack' && o.f > 1 && o.f < 5) p.ball(-18 - o.f * 3, -26, 4, 4, ['w', 'y1', 'y3']).dots('y2', -10 - o.f * 3, -26, -8 - o.f * 3, -29, -9 - o.f * 3, -23); } },
     sand_worm: { dies: 'sink', draw: (p, o) => {
@@ -1087,20 +1129,20 @@ const CREATURES = {
     stone_golem: { dies: 'crumble', draw: (p, o) => {
         const R = HIDE.stone, sh = -33 + o.b, l = o.a > 0 ? -3 : 0, glow = o.f % 2 ? 'c1' : 'b1';
         for (const d of [1, -1]) p.part(q => { const x = d * 6 + d * o.s * 0.6; q.poly(R, [x - 5, -11], [x + 5, -11], [x + 6, -3], [x + 6, 0], [x - 6, 0], [x - 6, -3]); q.line('s4', x - 4, -5, x + 3, -5); });
-        const ar = o.a < 0 ? mix(0.4, 2.4, -o.a) : mix(0.4, 1.3, o.a), arm = (S, H) => { p.part(q => q.ball(...S, 5.6, 5.2, R)); p.part(q => q.limb(R, [(S[0] * 2 + H[0]) / 3, (S[1] * 2 + H[1]) / 3, 3.4], [...H, 4])); p.part(q => { q.ball(...H, 6, 5.6, R); q.line('s4', H[0] - 3, H[1] + 2, H[0] - 3, H[1] + 4).line('s4', H[0] + 1, H[1] + 2, H[0] + 1, H[1] + 4); }); };
-        arm([13, sh + 5], [18, sh + 18]);
+        const ar = o.a < 0 ? mix(0.4, 2.4, -o.a) : mix(0.4, 1.3, o.a), arm = (S, H) => { const E = K.joint(S, H, 15.4); p.part(q => q.limb(R, [...S, 3.6], [...E, 3.6])); p.part(q => q.ball(...S, 5.6, 5.2, R)); p.part(q => q.limb(R, [...E, 3.6], [...H, 4.2])); p.part(q => { q.ball(...H, 6, 5.6, R); q.line('s4', H[0] - 3, H[1] + 2, H[0] - 3, H[1] + 4).line('s4', H[0] + 1, H[1] + 2, H[0] + 1, H[1] + 4); }); };
+        arm([12 + l, sh + 4], [16, sh + 17]);
         p.part(q => { q.poly(R, [-13 + l, sh + 1], [-8 + l, sh - 3], [9 + l, sh - 3], [13 + l, sh + 1], [10, -10], [-10, -10]); q.line('s4', 5, sh + 4, 8, sh + 12).line('s4', 8, sh + 12, 6, -12); q.dots('g3', -10 + l, sh - 1, -9 + l, sh - 2, -8 + l, sh - 3, 8 + l, sh - 3, 9 + l, sh - 2).dots('g2', -9 + l, sh - 3, 7 + l, sh - 4); });
         p.line(glow, -1 + l, sh + 5, -1 + l, sh + 13).line(glow, -6 + l, sh + 5, -1 + l, sh + 11).line(glow, 4 + l, sh + 5, -1 + l, sh + 11);
         p.save().move(l * 1.4, sh - 3); p.part(q => { q.poly(R, [-7, 1], [-7, -8], [-4, -11], [5, -11], [7, -8], [7, 1]); q.dots('g2', 2, -12, 3, -12, 4, -11).dots('g3', 5, -11, 6, -10); }); p.rect('s5', -6, -7, 11, 4); if (!o.z) p.dots(glow, -5, -6, -4, -6, -3, -6, 1, -6, 2, -6, 3, -6, -5, -5, -4, -5, 2, -5, 3, -5); p.line('s4', -4, -1, 3, -1); p.restore();
-        arm([-13 + l, sh + 5], [-13 + l - Math.sin(ar) * 14, sh + 5 + Math.cos(ar) * 14]);
+        arm([-12 + l, sh + 4], [-12 + l - Math.sin(ar) * 14, sh + 4 + Math.cos(ar) * 14]);
     } },
     elemental: { dies: 'fade', draw: (p, o) => {
         const T = { Fire: [HIDE.fire, 'w', ['r1', 'r2', 'r4']], Ice: [['w', 'b1', 'b2'], 'b4', ['b1', 'b2', 'b4']], Lightning: [['w', 'y1', 'y2'], 'b4', ['y1', 'y2', 'y4']], Earth: [['o1', 'o2', 'o4'], 'g1', ['e3', 'e5', 'e7']] }[o.kind] || [HIDE.fire, 'w', ['r1', 'r2', 'r4']], [R, eye, D] = T, y = -20 - o.fly * 1.4, l = o.a > 0 ? -3 : 0;
         p.part(q => { q.limb(D, [0, y + 4, 7], [4 + o.s, y + 11, 4.4], [-2 - o.s, y + 16, 2.6], [1, y + 19, 1.2]); });
         const ar = o.a < 0 ? mix(1.5, 2.7, -o.a) : mix(1.5, 1.4, o.a), H = [-7 + l * 1.5 - Math.sin(ar) * 9, y - 4 + Math.cos(ar) * 10];
-        p.part(q => { q.limb(D, [7, y - 4, 2.6], [13, y - 7, 2.2], [16, y - 13 + o.s, 1.8]); q.ball(16, y - 14 + o.s, 3, 3, R); });
+        p.part(q => { q.limb(D, [7 + l, y - 5, 2.6], [14, y - 5, 2.2], [16, y - 13 + o.s, 1.8]); q.ball(16, y - 14 + o.s, 3, 3, R); });
         p.part(q => { q.poly(R, [-9 + l, y - 8], [9 + l, y - 8], [7, y + 4], [0, y + 8], [-7, y + 4]); q.line(D[1], -4 + l, y - 3, 0 + l, y + 1).line(D[1], 0 + l, y + 1, 4 + l, y - 3); });
-        p.part(q => { q.limb(D, [-7 + l, y - 4, 2.6], [(H[0] - 7) / 2, (H[1] + y - 4) / 2, 2.2], [...H, 1.8]); q.ball(...H, 3.2, 3.2, R); });
+        p.part(q => { const A = [-7 + l, y - 5]; q.limb(D, [...A, 2.6], [...K.joint(A, H, 12), 2.2], [...H, 1.8]); q.ball(...H, 3.2, 3.2, R); });
         p.save().move(l * 1.4, y - 8); p.part(q => { const k = o.kind; if (k === 'Ice') for (const [x, h] of [[-5, 9], [0, 14], [5, 10]]) q.poly(R, [x - 3, -6], [x, -6 - h], [x + 3, -6]); else if (k === 'Earth') for (const [x, h] of [[-4, 4], [2, 6]]) q.poly(R, [x - 4, -6], [x - 2, -6 - h], [x + 3, -6 - h], [x + 4, -6]); else for (const [x, h] of [[-5, 7], [0, 13], [5, 8]]) q.poly(R, [x - 3, -5], [x + [1, -1, 2, 0][o.f % 4], -5 - h], [x + 3, -5]); q.ball(0, -4, 6, 5.6, R); }); K.eyes(p, o, -5, 1, -5, eye, 3, 2); if (!o.z) p.line(D[2], -6, -6, -3, -5).line(D[2], 4, -6, 1, -5); o.m ? p.ball(-1, 0, 3, 1.6, D[2]) : p.line(D[2], -3, -1, 1, -1); p.restore();
     }, after: (p, o) => { const c = { Ice: ['w', 'b1'], Lightning: ['y1', 'w'], Earth: ['o1', 'd3'] }[o.kind] || ['y2', 'r2'], k = o.f % 4; p.dots(c[0], [-18, 20, -22, 12][k], [-8, -20, -30, -46][k]).dots(c[1], [16, -20, 8, 22][k], [-8, -42, -3, -34][k], [-12, 14, 20, -18][k], [-2, -4, -40, -16][k]); if (o.kind === 'Lightning' && o.f % 2) p.line('w', 16, -38, 20, -34).line('y1', 20, -34, 18, -31).line('w', 18, -31, 23, -27); if (o.anim === 'attack' && o.f > 1 && o.f < 5) p.ball(-18 - o.f * 3, -22, 4.4, 3.6, ['w', ...c]).dots(c[0], -10 - o.f * 3, -22, -8 - o.f * 3, -25); } },
     cyclops: { draw: giantKin(o => ({
@@ -1550,16 +1592,6 @@ class PixelFont {
         return out;
     }
     static templates() { return typeof BASE_EQUIPMENT_CATALOG === 'undefined' ? [] : BASE_EQUIPMENT_CATALOG; }
-    // Picture for an item, including ones saved by earlier versions
-    static iconFor(item) { return (item && PixelFont.itemCode && PixelFont.itemCode[GearArt.id(item)]) || (item && item.icon); }
-
-    // Gives items from saves made by earlier versions their new picture
-    static refreshIcons(root, seen = new Set()) {
-        if (!root || typeof root !== 'object' || seen.has(root)) return;
-        seen.add(root);
-        if (typeof root.icon === 'string' && root.templateId) root.icon = PixelFont.iconFor(root);
-        for (const v of Object.values(root)) if (v && typeof v === 'object') PixelFont.refreshIcons(v, seen);
-    }
 
     // Bold cut: wider letters whose upright strokes are two pixels thick; letters with a middle stem get room on both sides of it
     static TALLER = [0, 1, 1, 1, 2, 3, 4, 5, 5, 5, 6, 7, 8];
@@ -1919,10 +1951,12 @@ class FightStage {
         if (side === 'player' || this.hero2) return forced || /shoot|cast|sling/.test(this.weapon(side));
         return !!FightStage.SHOTS[this.kind] || this.kind === 'elemental';
     }
-    shotLook(side) {
+    // Which movement shows a blow: a spell sent from an off-hand staff or wand is cast with that hand
+    action(b) { return b.off && b.ranged && b.style === 'cast' && !/shoot|sling/.test(this.weapon(b.side)) ? 'offcast' : 'attack'; }
+    shotLook(side, b) {
         if (side === 'mob' && !this.hero2) return this.kind === 'elemental' ? FightStage.ELEMENTS[this.mob.elementType] || FightStage.ELEMENTS.Fire : FightStage.SHOTS[this.kind];
-        const st = this.weapon(side), el = side === 'player' && this.player.imbuedElement;
-        return st === 'shoot' ? 'arrow' : st === 'sling' ? 'stone' : FightStage.ELEMENTS[el] || ['w', 'p1', 'p2'];
+        const st = this.action(b) === 'offcast' ? 'cast' : this.weapon(side), el = side === 'player' && this.player.imbuedElement;
+        return st === 'shoot' ? (GearArt.id(HeroSprite.kit(this.look(side)).gear.mainHand) === 'arcane_bow' ? 'spellarrow' : 'arrow') : st === 'sling' ? 'stone' : FightStage.ELEMENTS[el] || ['w', 'p1', 'p2'];
     }
     place() {
         if (!this.mob || !this.player) return;
@@ -1939,6 +1973,7 @@ class FightStage {
             const N = (side === 'player' || this.hero2 ? HeroSprite : CreatureArt).FRAMES;
             for (let f = 0; f < Math.min(n, N[anim] || n); f++) list.push([side, anim, f]);
         }
+        if (GearArt.style(HeroSprite.kit(this.player).gear.offHand) === 'cast') for (let f = 0; f < 6; f++) list.unshift(['player', 'offcast', f]);
         return list;
     }
     // A slow computer can miss the moment of a blow. The swing is then moved to the frame that shows it, so it is always seen to land
@@ -1981,10 +2016,10 @@ class FightStage {
         let re = F.react && now < F.react.at + F.react.dur ? F.react : null;
         if (sw && re) { if (sw.start >= re.at) re = null; else if (now - sw.hit < (sw.end - sw.hit) * 0.36) re = null; else sw = null; }        // a blow under way is always seen to land
         if (sw) {
-            const b = sw.beat, reach = b.reach === undefined ? (b.reach = this.reach(side, b)) : b.reach;
-            if (now < sw.hit) { const p = (now - sw.start) / Math.max(1, sw.hit - sw.start); return ['attack', p < 0.45 ? 0 : 1, x + away * 2 * Math.min(1, p * 3) - away * Math.max(0, (p - 0.75) / 0.25) * (reach * 0.55 + 2)]; }
+            const b = sw.beat, act = this.action(b), reach = b.reach === undefined ? (b.reach = this.reach(side, b)) : b.reach;
+            if (now < sw.hit) { const p = (now - sw.start) / Math.max(1, sw.hit - sw.start); return [act, p < 0.45 ? 0 : 1, x + away * 2 * Math.min(1, p * 3) - away * Math.max(0, (p - 0.75) / 0.25) * (reach * 0.55 + 2)]; }
             const q = (now - sw.hit) / Math.max(1, sw.end - sw.hit);
-            return ['attack', q < 0.36 ? 2 : q < 0.58 ? 3 : q < 0.8 ? 4 : 5, x - away * reach * (q < 0.5 ? 1 : 2 - q * 2)];
+            return [act, q < 0.36 ? 2 : q < 0.58 ? 3 : q < 0.8 ? 4 : 5, x - away * reach * (q < 0.5 ? 1 : 2 - q * 2)];
         }
         if (re) {
             const t = (now - re.at) / re.dur, k = re.type;
@@ -2015,8 +2050,9 @@ class FightStage {
         return x;
     }
     release(b, now) {
-        const from = this.pose(b.side, now)[2], dir = b.side === 'mob' ? -1 : 1, other = b.side === 'mob' ? 'player' : 'mob', x0 = from + dir * Math.min(24, this.span(b.side, 'attack', 2).front - 4), x1 = this.spot[other][0] + (this.spot[other][1] - this.spot[other][0]) * this.f[other].near - dir * (this.span(other).chest - 5);
-        this.fx.push({ type: 'shot', look: this.shotLook(b.side), x: x0, x1, y: FightStage.GROUND - (b.side === 'player' ? 20 : 24), y1: FightStage.GROUND - 20, dir, big: b.unstoppable || b.crit, at: now, dur: Math.max(16, b.at - now) });
+        // A hero's shot leaves from the bow, sling, staff tip or palm that sent it
+        const from = this.pose(b.side, now)[2], dir = b.side === 'mob' ? -1 : 1, other = b.side === 'mob' ? 'player' : 'mob', tip = this.sprite(b.side, this.action(b), 2).img.muzzle, x0 = from + dir * (tip ? tip[0] : Math.min(24, this.span(b.side, 'attack', 2).front - 4)), x1 = this.spot[other][0] + (this.spot[other][1] - this.spot[other][0]) * this.f[other].near - dir * (this.span(other).chest - 5);
+        this.fx.push({ type: 'shot', look: this.shotLook(b.side, b), x: x0, x1, y: FightStage.GROUND + (tip ? tip[1] : -24), y1: FightStage.GROUND - 20, dir, big: b.unstoppable || b.crit, at: now, dur: Math.max(16, b.at - now) });
     }
     impact(b, now) {
         const G = FightStage.GROUND, has = (side, key) => b.marks.some(m => m.side === side && m.key === key && !m.early), num = (side, ...k) => b.numbers.find(n => n.side === side && k.includes(n.kind)), sp = Math.sqrt(this.speed);
@@ -2132,7 +2168,7 @@ class FightStage {
         const shaking = !this.calm && now < this.shake, sx = shaking ? (Math.floor(now / 32) % 2 ? 2 : -2) : 0, sy = shaking ? (Math.floor(now / 48) % 2 ? 1 : 0) : 0;
         g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(back, 0, 0); g.setTransform(1, 0, 0, 1, sx, sy); g.drawImage(back, 0, 0); g.setTransform(1, 0, 0, 1, sx, sy + this.sky);
         this.fx = this.fx.filter(e => now < e.at + e.dur);
-        const P = { player: this.pose('player', now), mob: this.pose('mob', now) }, swinging = (s) => P[s][0] === 'attack', order = swinging('mob') && !(swinging('player') && P.player[1] >= 2 && P.mob[1] < 2) ? ['player', 'mob'] : ['mob', 'player'];
+        const P = { player: this.pose('player', now), mob: this.pose('mob', now) }, swinging = (s) => P[s][0] === 'attack' || P[s][0] === 'offcast', order = swinging('mob') && !(swinging('player') && P.player[1] >= 2 && P.mob[1] < 2) ? ['player', 'mob'] : ['mob', 'player'];
         this.shown = P;
         for (const side of order) this.fighter(g, side, P[side], now, tick);
         for (const e of this.fx) if (e.type !== 'charge') FightFx.draw(g, e, (now - e.at) / e.dur, now - e.at);
@@ -2204,7 +2240,7 @@ class FightFx {
             }
             case 'shot': {
                 const x = e.x + (e.x1 - e.x) * t, y = e.y + (e.y1 - e.y) * t, d = e.dir;
-                if (e.look === 'arrow') { const L = 15; box('ink', x - (d > 0 ? L : 0) - 1, y - 2, L + 2, 4); box('d3', x - (d > 0 ? L : 0), y - 1, L, 2); box('w', d > 0 ? x - 3 : x, y - 2, 4, 4); box('g2', d > 0 ? x - L - 1 : x + L - 2, y - 3, 3, 2); box('g2', d > 0 ? x - L - 1 : x + L - 2, y + 1, 3, 2); }
+                if (e.look === 'arrow' || e.look === 'spellarrow') { const L = 15, [shaft, head, fletch] = e.look === 'arrow' ? ['d3', 'w', 'g2'] : ['c1', 'p1', 'p2']; box('ink', x - (d > 0 ? L : 0) - 1, y - 2, L + 2, 4); box(shaft, x - (d > 0 ? L : 0), y - 1, L, 2); box(head, d > 0 ? x - 3 : x, y - 2, 4, 4); box(fletch, d > 0 ? x - L - 1 : x + L - 2, y - 3, 3, 2); box(fletch, d > 0 ? x - L - 1 : x + L - 2, y + 1, 3, 2); }
                 else if (e.look === 'stone') { const u = y - Math.sin(t * Math.PI) * 8; box('ink', x - 3, u - 3, 7, 7); box('s2', x - 2, u - 2, 5, 5); box('w', x - 2, u - 2, 2, 2); }
                 else { const r = e.big ? 7 : 5, [a, b, c] = e.look; for (let i = 1; i < 7; i++) box(i % 2 ? b : c, x - d * (r + i * 4) + (i % 3) - 1, y - 2 + Math.sin(i * 2 + age / 30) * 3, i < 4 ? 3 : 2, i < 4 ? 3 : 2); const pic = FrameStore.get(`shot:${e.look}:${r}`, () => { const p = new Px(18, 18, 9, 9); p.ball(0, 0, r, r, c).ball(0, 0, r - 1.6, r - 1.6, b).ball(-0.6, -0.6, r - 3.2, r - 3.2, a); return p.outline().canvas(); }); g.drawImage(pic, Math.round(x) - 9, Math.round(y) - 9); }
             }

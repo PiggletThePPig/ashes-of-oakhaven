@@ -1,6 +1,6 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.2';
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.3';
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -451,7 +451,7 @@ class GameController {
         if (saved.gameMap && typeof this.gameMap.restoreState === 'function') {
             this.gameMap.restoreState(saved.gameMap);
         }
-        const savedShops = this.loadSavedTownShops() || saved.townShops;
+        const savedShops = this.loadSavedTownShops();
         if (savedShops && typeof savedShops === 'object' && Object.keys(savedShops).length > 0) {
             this.townShops = savedShops;
             this.townShopsDirty = false;
@@ -463,7 +463,6 @@ class GameController {
             this.gameMap.setMountainsBossInfo(this.runState.forsakenHeroBoss || null);
         }
         this.restorePlayerState(saved.player);
-        if (typeof PixelFont !== 'undefined') { PixelFont.refreshIcons(this.player); PixelFont.refreshIcons(this.townShops); }
         this.worldLogMessages = Array.isArray(saved.worldLogMessages) ? saved.worldLogMessages.map(m => ({ text: m.text })) : [];
         this.stepsSinceLastCombat = Math.max(0, Number(saved.stepsSinceLastCombat) || 0);
         this.isPlayerDead = !!saved.isPlayerDead;
@@ -1783,7 +1782,7 @@ class GameController {
                 this.updateUI();
                 this.syncAdminPanel();
             } else {
-                this.addWorldLog(`⛩️ This Shrine of ${s.statName} is already spent. Its fire is out.`);
+                this.addWorldLog(`⛩️ This Shrine of ${s.statName} is already spent. Its light is out.`);
             }
             return;
         }
@@ -5559,7 +5558,7 @@ class GameController {
                         <div>• <strong>Boss Defeat Rewards:</strong> Grants a full current level's EXP + <strong>bonus Stat Points</strong> (1 / 3 / 9 / 27 / 81), unlocks new equipment slots in all shops, reveals all shrines in that region, and <strong>doubles the power of every remaining uncollected shrine</strong> on the map.</div>
                         <div>• <strong>Auto-Clear Previous Region:</strong> Once you defeat a region's Boss (e.g., Forest Boss), encounters in the <em>previous</em> region (Plains) resolve instantly for full Gold &amp; EXP without opening combat.</div>
                         <div>• <strong>Permadeath &amp; Corpses:</strong> If you die, your body remains on the map holding <strong>up to 3 random equipped items</strong> (reset to <strong>Lv.1 / 0 EXP</strong>, keeping their region &amp; enhancements; bag items are lost) and your gold (10%–20% recovered, boosted by CHA). Dying to a Boss places your body <strong>1 tile South</strong> of the Boss Lair so you can reclaim it safely.</div>
-                        <div>• <strong>Shrine Discovery:</strong> Step onto a shrine with a lit ring to gain its stat, once. Any shrine visible on your 9×9 screen is automatically recorded on your World Map (<strong>M</strong>).</div>
+                        <div>• <strong>Shrine Discovery:</strong> Step onto a shrine with a floating light to gain its stat, once. The light's color shows its rarity. Any shrine visible on your 9×9 screen is automatically recorded on your World Map (<strong>M</strong>).</div>
                     </div>
                 </div>
                 <div class="guide-section">
@@ -6967,14 +6966,18 @@ class GameController {
     // MAIN RENDER LOOP
     // =========================================================================
     // Chooses the tune for what is on screen; it starts only once the player has clicked into the game.
-    // The fight's tune plays on through the victory window; the region's tune then goes on from where it stopped
+    // The moment a fight is over (won or fled) the region's tune goes on from where it stopped, also while the victory window is open
     updateMusic() {
         const sm = window.soundManager, ce = this.combatEngine;
         if (!sm || !sm.ctx) return;
         const shown = (el) => !!el && el.classList.contains('active');
         let tune = this.player ? this.gameMap.getBiome(this.player.x, this.player.y) : null;
         if (shown(this.townModal)) tune = 'town';
-        if (ce && shown(ce.modal)) tune = ce.mob && this.player.isAlive() ? (ce.mob.isBoss ? 'boss' : 'battle') : null;
+        if (ce && shown(ce.modal)) {
+            const over = ce.victoryShown || (ce.combatFinished && ce.mob && ce.mob.isAlive());
+            if (!ce.mob || !this.player.isAlive()) tune = null;
+            else if (!over) tune = ce.mob.isBoss ? 'boss' : 'battle';
+        }
         if (this.isPlayerDead || shown(this.charCreateModal) || shown(this.saveResumeModal)) tune = null;
         sm.setScene(tune);
     }

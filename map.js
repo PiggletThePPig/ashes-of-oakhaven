@@ -202,6 +202,9 @@ class MapArt {
         }
         if (tile.type === TILE_TYPES.GROUND) MapArt.finds(p, tile.biome, map.groundShade(tile), wx, wy);
         if (tile.type === TILE_TYPES.BRIDGE) MapArt.bridge(p, tile.bridgeDir !== 'horizontal', tile.biome);
+        else if (tile.type === TILE_TYPES.ROAD) {          // the river's ragged edge can cut into the road, so the deck runs on over the bank and ends on solid ground
+            for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { const b = map.getTile(wx + dx, wy + dy); if (b && b.type === TILE_TYPES.BRIDGE && (b.bridgeDir !== 'horizontal') === (dy !== 0)) MapArt.bridge(p, dy !== 0, b.biome, dx + dy); }
+        }
         return p.canvas();
     }
 
@@ -216,15 +219,22 @@ class MapArt {
         else if (biome === 'Hills') { if (h < 0.15) p.dots('p2', x, y - 2, x + 2, y - 3, x + 4, y - 1).dots('o4', x, y - 1, x + 1, y, x + 2, y - 2, x + 2, y - 1, x + 4, y, x + 3, y); else if (h < 0.24) stone(x, y, ['s1', 's2', 's3']); }
         else if (h < 0.12) p.ball(x, y, 4.4, 1.8, ['w', 'w', 's1']); else if (h < 0.19) stone(x, y, ['s2', 's3', 's4']); else if (h < 0.22) p.poly(['w', 'b1', 'b2'], [x - 1, y + 1], [x + 1, y - 5], [x + 3, y + 1]);
     }
-    static bridge(p, vertical, biome) {
+    // end: 0 = a whole tile of deck; -1 / 1 = only the landing on a road tile whose bridge lies before / after it
+    static bridge(p, vertical, biome, end = 0) {
         const stone = biome === 'Hills' || biome === 'Mountains', [a, b, c] = stone ? ['s1', 's2', 's4'] : ['e3', 'e4', 'e7'];
         const put = (u, v, col) => vertical ? p.put(u, v, col) : p.put(v, u, col);
-        for (let v = 0; v < 24; v++) for (let u = 4; u < 20; u++) put(u, v, u === 4 || u === 19 ? 'ink' : u === 5 || u === 18 ? (v % 8 < 2 ? a : c) : v % 4 === 3 ? c : stone && (u + (v >> 2) * 3) % 6 === 0 ? c : v % 4 === 0 ? a : b);
+        const deep = 8, from = end > 0 ? 24 - deep : 0, to = end < 0 ? deep : 24;
+        for (let v = from; v < to; v++) for (let u = 4; u < 20; u++) put(u, v, u === 4 || u === 19 ? 'ink' : u === 5 || u === 18 ? (v % 8 < 2 ? a : c) : v % 4 === 3 ? c : stone && (u + (v >> 2) * 3) % 6 === 0 ? c : v % 4 === 0 ? a : b);
+        if (!end) return;
+        const lip = end < 0 ? to - 1 : from, post = end < 0 ? to - 3 : from;      // a sill across the end and a post at each corner
+        for (let u = 4; u < 20; u++) put(u, lip, 'ink');
+        for (const u of [3, 18]) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) put(u + i, post + j, i === 1 && j === 1 ? a : 'ink');
     }
 
     // --- standing things: 80 x 84 pixels, tile centre-bottom at (40, 70) ---
     static OX = 40; static OY = 70;
-    static sprite(key, paint) { return FrameStore.get('map:' + key, () => MapArt.px(paint).canvas()); }
+    // glow: painted last, so that it gets no dark edge
+    static sprite(key, paint, glow = null) { return FrameStore.get('map:' + key, () => { const p = MapArt.px(paint); if (glow) glow(p); return p.canvas(); }); }
     static px(paint) { const p = new Px(80, 84, MapArt.OX, MapArt.OY); paint(p); p.outline(); let w = 6; for (let x = -20; x < 20; x++) if (p.get(x, -1) || p.get(x, -2)) w = Math.max(w, Math.abs(x) + 1); for (let y = -1; y <= 2; y++) for (let x = -w; x < w; x++) if ((x + y) % 2 === 0 && !p.get(x, y) && (x / w) ** 2 + (y / 3) ** 2 < 1) p.put(x, y, 'ink'); return p; }
     static crown(p, R, lobes) { p.part(q => { for (const [x, y, a, b] of lobes) q.ball(x, y, a, b || a * 0.86, R); }); }
 
@@ -296,28 +306,19 @@ class MapArt {
             if (!defeated) p.dots('y2', -6, -18 - f * 3, 7, -14 - f * 2).dots('r2', 4, -22 - f * 2, -9, -20 + f);
         });
     }
-    // A low stone floor with a lit rune ring, open in the middle, and an arrow bobbing over it: walk in here.
-    // Once spent, the fire, the light and the arrow are gone and only the cold floor is left
+    // A small round stone platform, no wider than its tile, with a little light in the color of its rarity floating over it.
+    // Once spent, the light is gone and only the cold stone is left
     static shrine(rarity, used, f) {
+        const [b, c] = { common: ['s1', 's2'], rare: ['b1', 'b2'], epic: ['p1', 'p2'], legendary: ['y1', 'y2'] }[rarity] || ['s1', 's2'], Y = -3, y = Y - 11 + [0, 1, 2, 1][f];
         return MapArt.sprite(`shrine:${rarity}:${used}:${f}`, (p) => {
-            const [a, b, c] = used ? ['s4', 's4', 's5'] : { common: ['w', 'c1', 'c2'], rare: ['w', 'b1', 'b2'], epic: ['w', 'p1', 'p2'], legendary: ['w', 'y1', 'y2'] }[rarity] || ['w', 'b1', 'b2'];
-            const S = used ? ['s3', 's4', 's5'] : ['w', 's1', 's2'], Y = -5, beat = [0, 1, 2, 1][f];
-            p.ball(0, Y + 3, 17, 8, used ? 's5' : 's3');                                                           // edge of the round floor
-            p.poly(S[1], [-6, Y + 5], [6, Y + 5], [8, Y + 11], [-8, Y + 11]).line(S[2], -7, Y + 8, 6, Y + 8);       // a wide step up at the front: the way in
-            p.ball(0, Y, 17, 8, S[1]);
-            for (let i = 0; i < 12; i++) { const t = (i + 0.5) / 12 * Math.PI * 2; p.line(S[2], Math.cos(t) * 13, Y + Math.sin(t) * 6, Math.cos(t) * 16, Y + Math.sin(t) * 7.6); }
-            p.ball(0, Y, 13, 6, used ? 's4' : c).ball(0, Y, 11.4, 5, used ? 's5' : 's4');
-            if (!used) { p.ball(0, Y, 8, 3.4, beat ? c : 's3').ball(0, Y, 6, 2.4, beat > 1 ? b : c).haze(b, 0, Y, 10, 4.4, f, 4); }
-            else p.line('s4', -6, Y - 2, 1, Y + 1).line('s4', 1, Y + 1, 5, Y - 1);
-            for (const d of [-1, 1]) {                                                                             // fire bowls stand at the back, clear of the way in
-                p.part(q => { q.rect(S, d * 14 - 1.5, Y - 9, 3, 8); q.rect(S, d * 14 - 3, Y - 11, 6, 2); });
-                if (!used) p.part(q => { q.poly([a, b, c], [d * 14 - 2.6, Y - 11], [d * 14 - 1 + (f % 2), Y - 17 - f % 2], [d * 14 + 2.6, Y - 11]); });
-            }
-            if (used) return;
-            const y = Y - 21 + beat;                                                                                // the arrow
-            p.part(q => { q.rect('w', -2, y - 6, 4, 6); q.poly('w', [-6, y - 1], [6, y - 1], [0, y + 6]); q.rect(b, -1, y - 5, 2, 5); q.poly(b, [-3.4, y], [3.4, y], [0, y + 4]); });
-            p.dots(a, [-7, 5, -4, 8][f], [-10, -14, -17, -12][f] + 2, [6, -8, 3, -5][f], [-16, -12, -11, -18][f]);
-        });
+            const S = used ? ['s3', 's4', 's5'] : ['w', 's1', 's2'];
+            p.ball(0, Y + 2, 9.4, 4.2, used ? 's5' : 's3').ball(0, Y, 9.4, 4.2, S[1]);
+            for (let i = 0; i < 8; i++) { const t = (i + 0.5) / 8 * Math.PI * 2; p.line(S[2], Math.cos(t) * 7, Y + Math.sin(t) * 3, Math.cos(t) * 8.6, Y + Math.sin(t) * 3.8); }
+            p.ball(0, Y, 5.6, 2.4, used ? 's5' : 's4');
+            if (used) { p.line('s4', -3, Y - 1, 1, Y).line('s4', 1, Y, 3, Y - 1); return; }
+            p.ball(0, Y, 3.6 - (f % 2) * 0.8, 1.4, c);      // its shine on the stone
+            p.part(q => q.ball(0, y, 2.6, 2.6, ['w', b, c]));
+        }, used ? null : (p) => p.haze(c, 0, y, 6.4, 6.4, f, 2));
     }
     static grave(pile) {
         return MapArt.sprite('grave:' + pile, (p) => {
