@@ -302,7 +302,9 @@ class MapArt {
         return MapArt.sprite(`shrine:${rarity}:${used}:${f}`, (p) => {
             const [a, b, c] = used ? ['s4', 's4', 's5'] : { common: ['w', 'c1', 'c2'], rare: ['w', 'b1', 'b2'], epic: ['w', 'p1', 'p2'], legendary: ['w', 'y1', 'y2'] }[rarity] || ['w', 'b1', 'b2'];
             const S = used ? ['s3', 's4', 's5'] : ['w', 's1', 's2'], Y = -5, beat = [0, 1, 2, 1][f];
-            p.ball(0, Y + 3, 17, 8, used ? 's5' : 's3').ball(0, Y, 17, 8, S[1]);                                  // the round step and its edge
+            p.ball(0, Y + 3, 17, 8, used ? 's5' : 's3');                                                           // edge of the round floor
+            p.poly(S[1], [-6, Y + 5], [6, Y + 5], [8, Y + 11], [-8, Y + 11]).line(S[2], -7, Y + 8, 6, Y + 8);       // a wide step up at the front: the way in
+            p.ball(0, Y, 17, 8, S[1]);
             for (let i = 0; i < 12; i++) { const t = (i + 0.5) / 12 * Math.PI * 2; p.line(S[2], Math.cos(t) * 13, Y + Math.sin(t) * 6, Math.cos(t) * 16, Y + Math.sin(t) * 7.6); }
             p.ball(0, Y, 13, 6, used ? 's4' : c).ball(0, Y, 11.4, 5, used ? 's5' : 's4');
             if (!used) { p.ball(0, Y, 8, 3.4, beat ? c : 's3').ball(0, Y, 6, 2.4, beat > 1 ? b : c).haze(b, 0, Y, 10, 4.4, f, 4); }

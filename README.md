@@ -5,7 +5,7 @@
 A browser-based dark fantasy roguelike RPG with world memory, deep build crafting, and five escalating regions — built in vanilla HTML, CSS, and JavaScript.
 
 **Play on itch.io:** https://pigglettheppig.itch.io/ashes-of-oakhaven  
-**Current Version:** `v0.6.0`
+**Current Version:** `v0.6.1`
 
 ## Features
 - **Five Escalating Regions:** Plains, Forest, Desert, Hills, and Mountains, each with terrain danger tiers, unique regional gear visuals, shrines, towns, and region bosses.

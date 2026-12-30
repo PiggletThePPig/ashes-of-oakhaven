@@ -1,8 +1,8 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.0';
-// Earlier versions whose saves are identical in format: 0.4.11, 0.5.0 and 0.6.0 only changed graphics and sound, so older heroes carry on.
-const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.5.0', '0.4.11', '0.4.10'];
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.1';
+// Earlier versions whose saves are identical in format: everything from 0.4.11 to 0.6.1 only changed graphics and sound, so older heroes carry on.
+const COMPATIBLE_SAVE_VERSIONS = [CURRENT_GAME_VERSION, '0.6.0', '0.5.0', '0.4.11', '0.4.10'];
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -6975,14 +6975,14 @@ class GameController {
     // MAIN RENDER LOOP
     // =========================================================================
     // Chooses the tune for what is on screen; it starts only once the player has clicked into the game.
-    // A fight ends with the victory tune; the region's tune then goes on from where it stopped
+    // The fight's tune plays on through the victory window; the region's tune then goes on from where it stopped
     updateMusic() {
         const sm = window.soundManager, ce = this.combatEngine;
         if (!sm || !sm.ctx) return;
         const shown = (el) => !!el && el.classList.contains('active');
         let tune = this.player ? this.gameMap.getBiome(this.player.x, this.player.y) : null;
         if (shown(this.townModal)) tune = 'town';
-        if (ce && shown(ce.modal)) tune = ce.victoryShown ? 'victory' : ce.mob && this.player.isAlive() ? (ce.mob.isBoss ? 'boss' : 'battle') : null;
+        if (ce && shown(ce.modal)) tune = ce.mob && this.player.isAlive() ? (ce.mob.isBoss ? 'boss' : 'battle') : null;
         if (this.isPlayerDead || shown(this.charCreateModal) || shown(this.saveResumeModal)) tune = null;
         sm.setScene(tune);
     }

@@ -309,18 +309,20 @@ class HeroSprite {
         return Object.values(g).map(i => i ? GearArt.id(i) + ':' + (i.region || i.tier || '') : '').join('|') + '#' + Object.values(a).join(',') + (player && player.canFly ? '#w' : '');
     }
 
-    // A plait: three pixels wide, one dark row between the turns, tied off at the end
+    // A plait: three pixels wide, strands crossing left and right in turn with a dark slanted fold between, tied off at the end
     static plait(p, H, pts, tie) {
         let n = 0;
         for (let i = 0; i < pts.length - 1; i++) {
             const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], m = Math.round(y1 - y0);
             for (let y = 0; y < m; y++, n++) {
-                const x = Math.round(x0 + (x1 - x0) * y / m), t = n % 4, Y = Math.round(y0) + y;
-                if (t === 3) p.dots(H[2], x, Y, x + 1, Y); else p.dots(t ? H[1] : H[0], x, Y, x + 1, Y).dot(x + (n % 8 < 4 ? 2 : -1), Y, t === 2 ? H[2] : H[1]);
+                const x = Math.round(x0 + (x1 - x0) * y / m), t = n % 3, right = n % 6 < 3, Y = Math.round(y0) + y;
+                if (t === 2) p.dot(x, Y, H[right ? 1 : 2]).dot(x + 1, Y, H[2]).dot(x + 2, Y, H[right ? 2 : 1]);
+                else p.dot(x, Y, H[0]).dot(x + 1, Y, H[t]).dot(x + 2, Y, H[t + 1]);
+                if (t === 1) p.dot(right ? x + 3 : x - 1, Y, H[1]);
             }
         }
         const [x, y] = pts[pts.length - 1].map(Math.round);
-        p.dots(tie, x, y, x + 1, y).dots(H[1], x, y + 1, x + 1, y + 1, x, y + 2);
+        p.dots(tie, x, y, x + 1, y, x + 2, y).dots(H[1], x, y + 1, x + 1, y + 1, x + 2, y + 1, x + 1, y + 2);
     }
     static hair(p, k, view, back) {
         const H = k.hair, s = k.style, B = (x, y, rx, ry, clip) => p.ball(x, y, rx, ry, H, 0, clip), side = view === 'side', tq = view === 'battle', up = view === 'up';
@@ -332,7 +334,7 @@ class HeroSprite {
             if (s === 'twin_tails') for (const d of side ? [-1] : [-1, 1]) p.limb(H, [d * 5, -20, 1.6], [d * 8.5 - (tq && d > 0 ? 1 : 0), -17, 2.2], [d * 8.5 - (tq && d > 0 ? 1 : 0), -10, 1.2]);
             if (s === 'curly_afro') for (const [x, y, r] of [[-7, -17, 3], [7, -17, 3], [-7.5, -21, 3.4], [7.5, -21, 3.4], [-4, -25, 3.6], [4, -25, 3.6], [0, -26, 3.6], [0, -20, 7]]) B(x - (side ? 1.5 : 0), y, r, r);
             if (s === 'bob_cut') p.rect(H, side ? -7 : -7.5, -20, side ? 8 : 15, 7);
-            if (s === 'braid' && (side || tq)) p.part(q => HeroSprite.plait(q, H, [[-7, -16], [-8, -11], [-7, -5]], 'r2'));
+            if (s === 'braid' && side) p.part(q => HeroSprite.plait(q, H, [[-7, -16], [-8, -11], [-7, -5]], 'r2'));
             return;
         }
         const crown = (y1) => B(side ? -0.6 : 0, -18, 6.8, 6.6, [-99, y1]);
@@ -373,8 +375,8 @@ class HeroSprite {
             else p.dots(H[1], -4, -19, -1, -19, 0, -19, 3, -19);
         }
         if (s === 'short_spiky') tufts(side || tq ? [[-5, -20, -9, -22], [-4, -22, -8, -26], [-1, -23, -3, -28], [2, -23, 3, -28], [4, -21, 7, -25]] : [[-5, -20, -8, -23], [-3, -22, -6, -27], [0, -23, 0, -28], [3, -22, 5, -27], [5, -20, 8, -22]]);
-        // From the front the plait comes over one shoulder and lies on the chest
-        if (s === 'braid' && !side && !tq) p.part(q => HeroSprite.plait(q, H, [[5, -14], [4, -11], [3, -7]], 'r2'), H[2]);
+        // From the front, and in fights, the plait comes over one shoulder and lies on the chest
+        if (s === 'braid' && !side) p.part(q => HeroSprite.plait(q, H, tq ? [[-6, -15], [-5, -11], [-3, -5]] : [[4, -15], [4, -11], [2, -6]], 'r2'), H[2]);
     }
 
     static headgear(p, k, view) {
@@ -407,7 +409,7 @@ class HeroSprite {
         chop: { idle: [6.5, 6.5, 46], attack: [[-5, -1.5, -12, -1, 0, -1, 0], [-5.5, -7, -46, -3, 0, -2, 1], [9, 2, 94, 6, 1, -5, 4, 'swing'], [7.5, 7, 118, 6, 2, -5, 4, 'swing2'], [7, 7.5, 106, 4, 1, -3, 3], [6.5, 7, 64, 1]] },
         thrust: { idle: [7, 6, 66], attack: [[0, 6, 82, -1, 0, -1, 0], [-5, 4.5, 90, -4, 1, -2, 1], [9.5, 2.5, 91, 8, 1, -6, 5, 'jab'], [9.5, 3, 91, 8, 1, -6, 5], [7, 5, 84, 4, 0, -3, 3], [7, 6, 72, 1]] },
         pole: { idle: [2, 8, 58], attack: [[-1, 7, 82, -1, 0, -1, 0], [-5, 6, 89, -4, 1, -2, 1], [7, 4.5, 91, 8, 1, -6, 5, 'jab'], [6.5, 5, 91, 8, 1, -6, 5], [4, 6.5, 82, 4, 0, -3, 3], [2.5, 7.5, 66, 1]] },
-        cast: { idle: [7.5, 6, 30], attack: [[8.5, 6, 24, 0, 1], [-5, -6, -6, -1, -1, 0, 0, 'charge'], [9.5, 4.5, 58, 3, 0, -3, 2, 'flash'], [9.5, 5, 62, 3, 0, -3, 2], [8, 4, 46, 1], [7.5, 5.5, 36]] },
+        cast: { idle: [7.5, 6, 30], attack: [[8.5, 6, 24, 0, 1], [-2.5, -7, -6, -1, -1, 0, 0, 'charge'], [9.5, 4.5, 58, 3, 0, -3, 2, 'flash'], [9.5, 5, 62, 3, 0, -3, 2], [8, 4, 46, 1], [7.5, 5.5, 36]] },
         sling: { idle: [5.5, 7.5, 168], attack: [[-5, -5, -60, -1], [-5, -7.5, 200, -2, 0, -1, 0], [9.5, -1, 118, 4, 0, -4, 3, 'flash'], [8.5, 4, 140, 4, 1, -4, 3], [5, 7, 160, 2], [5.5, 7.5, 168]] },
         shoot: { idle: [4, 7.5, 14], attack: [[7, 2, 0, 0], [3, 1.5, 0, -1, 0, -2, 1], [0, 1.5, 0, -2, 0, -2, 2, 'flash'], [-5, 0.5, 0, -2, 0, -2, 2], [0, 5, 5, -1], [4, 7, 10]] },
         punch: { idle: [8, 3, 0], attack: [[1, 5, 0, -1], [-5, 4, 0, -3, 1, -2, 1], [9.7, 1.5, 0, 9, 0, -6, 5, 'jab'], [9.5, 2, 0, 9, 0, -6, 5], [7, 4, 0, 4, 0, -3, 3], [8, 3, 0, 1]] }
@@ -444,7 +446,8 @@ class HeroSprite {
         const SN = [-5, -16.5 + top], SF = [4.5, -17 + top], reach = ([x, y], [hx, hy], L = 10.6) => { const d = Math.hypot(hx - x, hy - y); return d > L ? [x + (hx - x) * L / d, y + (hy - y) * L / d] : [hx, hy]; };
         let HN = reach(SN, [SN[0] + P.hx, SN[1] + P.hy]), wa = P.wa * Math.PI / 180, along = (d) => [HN[0] + Math.sin(wa) * d, HN[1] - Math.cos(wa) * d];
         let HF = P.far ? [SF[0] + P.far[0], SF[1] + P.far[1]] : isShield ? [SF[0] + 7, SF[1] + 6.5] : style === 'punch' ? [SF[0] + (anim === 'attack' && f > 1 && f < 5 ? 1 : 6), SF[1] + 4] : [SF[0] + 3.5, SF[1] + 8];
-        if (two && !P.far) { const t = along(P.hy < -1 ? -4 : long ? 5.5 : -2.5); HF = reach(SF, t, 11.5); }
+        // Both hands stay on a two-handed weapon, also when guarding or struck. A twinblade is held by the short grip between its blades
+        if (two && (!P.far || P.guard || anim === 'hit')) { const t = along(wid === 'twinblade' ? -2.5 : P.hy < -1 ? -4 : long ? 5.5 : -2.5); HF = reach(SF, t, 11.5); }
         if (isBow) {                                       // the far hand holds the bow, the near hand draws the string
             const aim = anim === 'attack' && f < 5;
             HF = aim ? [SF[0] + 8.5, SF[1] + 2] : P.far ? HF : [SF[0] + 6, SF[1] + 6]; wa = (aim ? 0 : 22) * Math.PI / 180;
@@ -508,7 +511,7 @@ class HeroSprite {
         const raised = !isBow && P.hy < -3;                // a weapon swung back passes behind the head
         wings(); cloak(); quiver(); hairBack(); leg(false);
         if (raised) weapon();
-        if (isBow) { arm(SF, HF, -1); weapon(); } else if (!two) { arm(SF, HF, -1); if (!isShield) offhand(); }
+        if (isBow) { arm(SF, HF, -1); weapon(); p.ball(HF[0], HF[1] + 1, 1.5, 1.4, k.skin); } else if (!two) { if (!isShield) offhand(); arm(SF, HF, -1); }      // fingers close over the grip
         leg(true); body(); neck(); if (two && P.hy >= -3) { head(); weapon(); arm(SF, HF, -1); } else { if (two) arm(SF, HF, -1); head(); }
         if (isShield) offhand();
         if (!raised && !two && !isBow) weapon();
@@ -570,7 +573,7 @@ class HeroSprite {
         const weapon = () => {
             if (!mh || wid === 'fists') return;
             const H = isBow ? farHand : nearHand, ang = (isBow ? (anim === 'attack' ? 0 : 12) : side ? P.wa : -P.wa * (anim === 'walk' ? 0.4 : 1)) * Math.PI / 180;
-            lit('mainHand', q => q.at(H[0], H[1], ang, z => { GearArt.weapon(z, wid, wr); if (isBow && P.draw) { z.line('w', -2, -8, -2 - P.draw, 0).line('w', -2 - P.draw, 0, -2, 8).line('d2', -2 - P.draw, 0, 7, 0).dot(8, 0, 's1'); } }));
+            lit('mainHand', q => q.at(H[0], H[1], ang, z => { if (isBow) z.move(-3, 0); GearArt.weapon(z, wid, wr); if (isBow && P.draw) { z.line('w', -2, -8, -2 - P.draw, 0).line('w', -2 - P.draw, 0, -2, 8).line('d2', -2 - P.draw, 0, 7, 0).dot(8, 0, 's1'); } }));
         };
         const offhand = () => {
             if (!oh || isArrows) return;
@@ -613,7 +616,7 @@ class HeroSprite {
         } else if (side) {
             if (k.wings && !P.fall) wings(); cloak(); quiver(); hairBack(); if (!isShield) offhand(); if (isBow) weapon(); arm(FS, farHand); legs(); body(); amulet(); collar(); head(); if (isShield) offhand(); if (!isBow) weapon(); arm(SH, nearHand); ring();
         } else {
-            if (k.wings && !P.fall) wings(); cloak(); quiver(); hairBack(); legs(); if (isBow) { arm(SH, nearHand); } body(); amulet(); collar(); if (!isBow) weapon(); arm(SH, nearHand); arm(FS, farHand); if (isBow) weapon(); offhand(); ring(); head();
+            if (k.wings && !P.fall) wings(); cloak(); quiver(); hairBack(); legs(); if (isBow) { arm(SH, nearHand); } body(); amulet(); collar(); if (!isBow) weapon(); arm(SH, nearHand); if (isBow) weapon(); if (!isShield) offhand(); arm(FS, farHand); if (isShield) offhand(); ring(); head();
         }
         p.outline(light === 'all' ? 'y2' : 'ink');
         HeroSprite.effect(p, P.fx, nearHand, farHand, wr);
@@ -732,9 +735,9 @@ class CreatureArt {
         p.part(q => { q.limb(c.upper, [...S, r], [...E, r * 0.86]); q.limb(c.fore || c.upper, [...E, r * 0.9], [...H, r * 0.72]); if (c.cuff) c.cuff(q, E, H); q.ball(H[0], H[1], r * 0.98, r * 0.94, c.fist || c.fore || c.upper); });
         return E;
     }
-    // Knuckles wrapped round a handle: drawn last, over the weapon
+    // Fingers wrapped round a handle: drawn last, over the weapon. Big fists show each finger
     static knuckles(p, [x, y], deg, r, c) {
-        p.at(x, y, deg * Math.PI / 180, q => q.line(c, -r * 0.6, 0, r * 0.5, 0));
+        p.at(x, y, deg * Math.PI / 180, q => { for (const v of r >= 3 ? [-0.45, 0, 0.45] : [0]) q.line(c, -r * 0.6, v * r, r * 0.5, v * r); });
     }
 
     // Two-legged body seen three-quarters from the front. Returns where the hands ended up.
@@ -898,7 +901,7 @@ const CREATURES = {
     } },
     treant: { dies: 'fall', draw: (p, o) => {            // an old dead-looking tree that walks on its roots; the face is a split in the trunk
         const R = ['e3', 'e5', 'e6', 'e8'], M = ['g1', 'g2', 'g4'], sh = -30 + o.b * 0.7, l = o.a > 0 ? -5 : o.a < 0 ? 3 : 0, sag = o.anim === 'stunned' ? 3 : 0;
-        const leaves = (q, x, y, r) => { q.ball(x, y, r, r * 0.74, HIDE.leaf); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, c = Math.cos(a), t = Math.sin(a); q.poly(t < -0.2 ? 'g2' : t < 0.5 ? 'g3' : 'g4', [x + c * r * 0.75 - 1.6, y + t * r * 0.55], [x + c * (r + 2.4), y + t * (r * 0.74 + 2)], [x + c * r * 0.75 + 1.6, y + t * r * 0.55 + 1]); } q.dots('g1', Math.round(x - r * 0.4), Math.round(y - r * 0.4), Math.round(x - r * 0.1), Math.round(y - r * 0.5), Math.round(x + r * 0.2), Math.round(y - r * 0.2)); };
+        const leaves = (q, x, y, r) => { q.ball(x, y, r, r * 0.74, ['g3', 'g4', 'g5', 'f4']); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, c = Math.cos(a), t = Math.sin(a); q.poly(t < -0.2 ? 'g3' : t < 0.5 ? 'g4' : 'g5', [x + c * r * 0.75 - 1.6, y + t * r * 0.55], [x + c * (r + 2.4), y + t * (r * 0.74 + 2)], [x + c * r * 0.75 + 1.6, y + t * r * 0.55 + 1]); } q.dots('g2', Math.round(x - r * 0.4), Math.round(y - r * 0.4), Math.round(x - r * 0.1), Math.round(y - r * 0.5), Math.round(x + r * 0.2), Math.round(y - r * 0.2)); };
         const twig = (q, x, y, x2, y2, r) => q.limb(R, [x, y, r], [(x + x2) / 2 + 1, (y + y2) / 2 - 1, r * 0.8], [x2, y2, r * 0.5]);
         // Arms: a long branch with three twig fingers
         const hand = (S, H, far) => { const E = K.joint(S, H, 27, far ? -1 : H[1] < S[1] - 6 ? 1 : -1); p.part(q => { q.limb(R, [...S, 3.6], [...E, 2.7]); q.limb(R, [...E, 2.9], [...H, 2.2]); twig(q, E[0], E[1], E[0] + 4, E[1] - 6, 1.2); }); p.part(q => { for (const [x, y] of [[-6, -5], [-8, 0], [-5, 5]]) q.limb(R, [...H, 1.7], [H[0] + x * 0.6, H[1] + y * 0.8, 1.2], [H[0] + x - (y ? 0 : 1), H[1] + y + 1, 0.6]); }); if (far) p.part(q => leaves(q, E[0] + 4, E[1] - 7, 3.2)); };
@@ -906,6 +909,7 @@ const CREATURES = {
         // Back boughs and crown
         p.part(q => { twig(q, 4, sh - 6, 17 + o.s * 0.4, sh - 21, 3); twig(q, 0, sh - 6, -3, sh - 24, 3); twig(q, -4, sh - 5, -16 + o.s * 0.4, sh - 17, 2.6); twig(q, 12, sh - 15, 23, sh - 14, 1.5); });
         p.part(q => { leaves(q, 19 + l * 0.5 + o.s * 0.4, sh - 21, 8); leaves(q, 24 + l * 0.5, sh - 13, 5); }); p.part(q => { leaves(q, -17 + l + o.s * 0.4, sh - 18, 7.4); }); p.part(q => leaves(q, 2 + l * 0.7, sh - 24 + o.b * 0.4, 11));
+        p.part(q => { const x = l * 0.7; twig(q, -2 + x, sh - 25, -9 + x, sh - 38, 1.9); twig(q, -5 + x, sh - 30, -13 + x, sh - 32, 1.2); twig(q, 6 + x, sh - 25, 13 + x, sh - 38, 1.9); twig(q, 9 + x, sh - 30, 17 + x, sh - 32, 1.2); });   // dead boughs stand out of the crown like horns
         hand([9 + l * 0.4, sh + 3], [o.anim === 'attack' ? [20, 24, 14, 16, 20, 20][o.f] : 21, sh + (o.anim === 'attack' && o.f < 2 ? -4 : 12 - o.s * 0.8)], true);
         // Roots for feet
         for (const [x, x2, k] of [[7, 17, -1], [3, 9, 1], [-3, -7, -1], [-8, -18, 1]]) { const st = k * o.s * (o.step ? 1.4 : 0), up = o.step && k * o.s > 0 ? 2 : 0; p.part(q => q.limb(R, [x, -9, 3.6], [(x + x2) / 2 + st * 0.5, -4 - up, 2.6], [x2 + st, -1 - up, 1.2])); }
@@ -917,7 +921,7 @@ const CREATURES = {
         });
         p.save().move(l, sh + sag);                        // face: slanted hollow eyes under a heavy brow, a jagged split for a mouth
         p.poly('ink', [-8, 0], [-1, 4], [-3, 7], [-7, 5]).poly('ink', [7, 0], [1, 4], [3, 7], [6, 5]);
-        o.z ? p.line('y4', -6, 5, -4, 5).line('y4', 4, 5, 5, 5) : p.dots('y2', -6, 3, -5, 3, -5, 4, -4, 4, -4, 5, 4, 3, 5, 3, 3, 4, 4, 4, 3, 5).dots('w', -5, 4, 4, 4);
+        o.z ? p.line('y4', -6, 5, -4, 5).line('y4', 4, 5, 5, 5) : p.dots('r2', -7, 2, -6, 3, -5, 3, -4, 5, -3, 5, 6, 2, 5, 3, 4, 3, 3, 5, 2, 5).dots('y2', -5, 4, -4, 4, 3, 4, 4, 4).dots('y1', -5, 4, 4, 4);      // embers deep in the wood
         p.line('e3', -9, -2, -2, 2).line('e3', 8, -2, 2, 2).line('e8', 0, 5, -1, 9);
         const m = o.m * 3; p.poly('ink', [-7, 10], [-4, 12], [-1, 10], [2, 12], [6, 10], [5, 15 + m], [2, 13 + m], [-1, 16 + m], [-4, 13 + m], [-6, 15 + m]); if (o.m) p.poly('r4', [-4, 13], [3, 13], [2, 15], [-3, 15]);
         p.restore();
@@ -979,7 +983,10 @@ const CREATURES = {
         p.part(q => {                                      // wing cases
             q.limb(R, [-2, y - 2, 8], [9, y - 3, 9], [19, y, 5.4]); q.poly('s5', [-9, y + 5], [22, y + 5], [18, y + 8], [-6, y + 8]);
             q.line('y3', -7, y - 6, 4, y - 9).line('y2', 4, y - 9, 14, y - 8).line('y3', 14, y - 8, 23, y - 1);
-            for (const [x, d] of [[-1, 0], [6, 1], [13, 0]]) q.line('r2', x, y - 6 + d, x + 2, y - 2).line('y3', x + 2, y - 2, x, y + 2).line('r2', x, y + 2, x + 2, y + 5);
+            // lava in the cracks: a red-hot rim round a bright core that pulses
+            const core = o.f % 2 ? 'y1' : 'y2';
+            for (const [x, d] of [[-1, 0], [6, 1], [13, 0]]) q.limb('r2', [x, y - 6 + d, 1.3], [x + 2, y - 2, 1.7], [x, y + 2, 1.7], [x + 2, y + 5, 1.3]).line('y3', x, y - 6 + d, x + 2, y - 2).line(core, x + 2, y - 2, x, y + 2).line('y3', x, y + 2, x + 2, y + 5);
+            q.line('r3', 2, y, 6, y - 2).line('r3', 9, y + 1, 13, y - 2).line('r2', -5, y + 7, 17, y + 7).dots(core, -2, y + 7, 4, y + 7, 9, y + 7, 14, y + 7);
             q.line('s2', -5, y - 8, 3, y - 11).dots('w', -4, y - 8, -3, y - 8);
         });
         leg(-4, 1); leg(7, -1); leg(17, 1);
@@ -1075,7 +1082,7 @@ const CREATURES = {
         skin: HIDE.ogre, top: HIDE.ogre, legs: ['e5', 'e6', 'e7'], feet: HIDE.ogre, tw: 10, th: 16, leg: 9, r: 4,
         belly: (q, sh) => { q.ball(-1, sh + 11, 9.6, 6.6, HIDE.ogre); q.dot(-1, sh + 13, 'e6'); q.limb(['e5', 'e6', 'e7'], [-9, sh + 2, 1.6], [7, sh + 15, 1.6]); q.rect(['e5', 'e6', 'e7'], -9, sh + 15, 18, 3); q.dots('s1', -5, sh + 5, -1, sh + 9, 3, sh + 12).rect('y2', -2, sh + 15, 3, 3); },
         weapon: z => { z.limb(['e3', 'e4', 'e6'], [0, 6, 2], [0, 0, 1.6], [0, -8, 2.6], [0, -20, 4.8]); z.line('e7', -2, 2, 1, 2).line('e7', -2, 4, 1, 4); for (const [x, y, d] of [[-5, -20, -1], [5, -17, 1], [-4, -13, -1], [4, -11, 1]]) z.poly(['w', 's1', 's3'], [x, y - 1.8], [x + d * 4, y], [x, y + 1.8]); z.poly(['w', 's1', 's3'], [-1.8, -24], [0, -28], [1.8, -24]); },
-        head: (p) => { p.part(q => q.ball(7, -4, 2, 2.6, HIDE.ogre)); p.part(q => { q.ball(-0.5, -4.6, 7.4, 6.8, HIDE.ogre); q.ball(-1, -0.6, 7, 4, HIDE.ogre); }); p.part(q => q.limb(['e6', 'e7', 'e8'], [0, -11, 2], [3, -15 + o.b, 1.4])); K.eyes(p, o, -5, 2, -6, 'w', 2, 2); if (!o.z) p.dots('ink', -5, -5, 2, -5); p.line('e7', -6, -7, 4, -7, 1.5); p.ball(-2, -3, 2, 1.6, ['e1', 'e2', 'e3']); p.line(o.m ? 'r4' : 'ink', -5, 1, 3, 1, o.m ? 3 : 1); p.part(q => { q.poly('w', [-6, 1], [-5, -3], [-3, 1]); q.poly('w', [2, 1], [3, -3], [5, 1]); }); }
+        head: (p) => { p.part(q => q.ball(7, -4, 2, 2.6, HIDE.ogre)); p.part(q => { q.ball(-0.5, -4.6, 7.4, 6.8, HIDE.ogre); q.ball(-1, -0.6, 7, 4, HIDE.ogre); }); p.part(q => q.limb(['e6', 'e7', 'e8'], [0, -11, 2], [3, -15 + o.b, 1.4])); K.eyes(p, o, -5, 2, -6, 'w', 2, 2); if (!o.z) p.dots('ink', -5, -5, 2, -5); p.line('e7', -7, -9, -2, -7, 2).line('e7', 5, -9, 1, -7, 2); p.ball(-2, -3, 2, 1.6, ['e1', 'e2', 'e3']); p.line(o.m ? 'r4' : 'ink', -5, 1, 3, 1, o.m ? 3 : 1); p.part(q => { q.poly('w', [-6, 1], [-5, -3], [-3, 1]); q.poly('w', [2, 1], [3, -3], [5, 1]); }); }
     })) },
     stone_golem: { dies: 'crumble', draw: (p, o) => {
         const R = HIDE.stone, sh = -33 + o.b, l = o.a > 0 ? -3 : 0, glow = o.f % 2 ? 'c1' : 'b1';
@@ -1166,7 +1173,7 @@ const CREATURES = {
         // Neck and head targets: rest, rear back, lunge
         const H = D ? [mix(-31, -44, D), mix(-58, -9, D)] : A >= 0 ? [[-24, -64], [-16, -67], [-42, -47], [-43, -45], [-38, -52], [-33, -56]][A] : hit ? [-23, -63] : st ? [-35, -40 + o.f * 2] : [-31 + o.s * 0.5, -58 + b];
         const N0 = [-7, y - 10], c1 = D ? [mix(-24, -26, D), mix(-42, -16, D)] : [mix(N0[0], H[0], 0.42) - 7 + (A === 1 ? 4 : 0), mix(N0[1], H[1], 0.42) + 4], c2 = D ? [mix(-17, -36, D), mix(-60, -12, D)] : [mix(N0[0], H[0], 0.8) + 6, H[1] - 1 + (A > 1 ? -2 : 0)];
-        const neck = []; for (let i = 0; i <= 10; i++) { const t = i / 10, v = 1 - t, X = (k) => v * v * v * N0[k] + 3 * v * v * t * c1[k] + 3 * v * t * t * c2[k] + t * t * t * (H[k] + (k ? 1 : 4)); neck.push([X(0), X(1), mix(9, 5, Math.min(1, t * 1.15))]); }
+        const neck = []; for (let i = 0; i <= 10; i++) { const t = i / 10, v = 1 - t, X = (k) => v * v * v * N0[k] + 3 * v * v * t * c1[k] + 3 * v * t * t * c2[k] + t * t * t * (H[k] + (k ? 1 : 4)); neck.push([X(0), X(1), mix(10, 5.6, Math.min(1, t * 1.15))]); }
 
         const wing = (far) => {
             const S = far ? [-1, y - 13] : [9, y - 13], E = far ? [-3, y - 27 - u * 9] : [22, y - 25 - u * 9], W = far ? [-14 + u * 4, y - 33 - u * 15] : [35, y - 34 - u * 14];
@@ -1198,10 +1205,13 @@ const CREATURES = {
             const hot = A === 1 ? ['w', 'y1', 'y2'] : A === 0 || A === 2 || A === 3 ? ['w', 'y1', 'y3'] : GOLD, path = [];
             for (let i = 9; i >= 0; i--) { const [x, yy, r] = neck[i], [x2, y2] = neck[i + 1], dx = x2 - x, dy = y2 - yy, L = Math.hypot(dx, dy) || 1; path.push([x + dy / L * r * 0.72, yy - dx / L * r * 0.72, r * 0.62]); }
             path.push([-17, y - 6, 6.4], [-18, y + 1, 7], [-14, y + 8, 6.6], [-6, y + 12, 5]);
-            const keep = p.buf.slice(); p.part(q => q.limb(hot, ...path), 'r4');
-            // stay inside the body: plates never stick out past the outline
-            for (let i = 0; i < p.buf.length; i++) if (!keep[i] && p.buf[i]) p.buf[i] = keep[i] || p.buf[i];
-            path.forEach(([x, yy, r], i) => { if (!i) return; const [x0, y0] = path[i - 1], dx = x - x0, dy = yy - y0, L = Math.hypot(dx, dy) || 1; for (const t of i > 9 ? [0.3, 0.85] : [0.7]) { const X = x0 + dx * t, Y = y0 + dy * t; p.line(A === 1 ? 'y3' : 'y4', X - dy / L * r * 0.85, Y + dx / L * r * 0.85, X + dy / L * r * 0.85, Y - dx / L * r * 0.85); } });
+            // plates and their seams are cut to the shape of neck and trunk, so they lie on the body and never stick out past it
+            const flesh = new Px(p.w, p.h, p.ox, p.oy); flesh.m = p.m.slice(); flesh.limb(R, ...neck).limb(R, [-7, y - 2, 14 + (ash ? 1 : 0)], [8, y + 2, 12.6]);
+            p.part(q => {
+                q.limb(hot, ...path);
+                path.forEach(([x, yy, r], i) => { if (!i) return; const [x0, y0] = path[i - 1], dx = x - x0, dy = yy - y0, L = Math.hypot(dx, dy) || 1; for (const t of i > 9 ? [0.3, 0.85] : [0.7]) { const X = x0 + dx * t, Y = y0 + dy * t; q.line(A === 1 ? 'y3' : 'y4', X - dy / L * r * 0.85, Y + dx / L * r * 0.85, X + dy / L * r * 0.85, Y - dx / L * r * 0.85); } });
+                for (let i = 0; i < q.buf.length; i++) if (!flesh.buf[i]) q.buf[i] = 0;
+            }, 'r4');
         }
         // Near haunch and legs
         { const s = walk(-1), up = lift(-1); p.part(q => { q.ball(20, y + 11 + D * 4, 10.6, 11, R); q.limb(R, [22, y + 15 + D * 3, 6], [29 + s * 0.4, -9 - up, 4], [21 + s, -3.4 - up, 3.2]); K.texture(q, 'r2', 'r3', 6, 4); q.line('r1', 13, y + 5 + D * 4, 18, y + 1 + D * 4); }); p.part(q => { q.ball(19 + s, -2.6 - up, 6, 3, R, 0, [-99, -up]); claws(q, 19 + s, -up); }); }
@@ -1224,6 +1234,7 @@ const CREATURES = {
         p.poly('ink', [-8, -4], [2, -4], [1, 0], [-6, 0]); D || hit || st ? p.line('r1', -6, -2, -1, -2) : p.poly(['w', 'y1', 'y2'], [-7, -3], [0, -4], [0, -1], [-5, -1]).dots('ink', -4, -3, -4, -2, -3, -2);
         p.part(q => q.poly(['r1', 'r2', 'r4'], [-10, -5], [0, -9], [5, -7], [1, -4], [-8, -3]));
         p.restore();
+        p.part(q => { q.ball(9, y - 9, 7, 5.6, R); K.texture(q, 'r2', 'r3', 6, 4); });      // shoulder muscle that carries the wing
         wing(false);
     }, after: (p, o) => {
         const k = o.f % 4; for (let i = 0; i < 5; i++) { const t = (k * 7 + i * 11) % 28; p.dot([-26, -8, 14, 38, 52][i] + Math.round(Math.sin(t) * 2), -4 - t * 1.6, t > 16 ? 'r2' : 'y2'); }

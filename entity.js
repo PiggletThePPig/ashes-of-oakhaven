@@ -1,6 +1,6 @@
 // entity.js - Core Stats, 1-Decimal HP/Damage/EXP, Charisma Economy, Per-Slot Inventories, Ranged 2H, Nerfed Shields & 5-Region Enemies
 
-const GAME_VERSION = '0.6.0';
+const GAME_VERSION = '0.6.1';
 
 function round1(val) {
     return Math.round((Number(val) || 0) * 10) / 10;

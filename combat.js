@@ -1925,7 +1925,7 @@ class CombatEngine {
             : this.player.gainExp(baseExp);
         const effExp = _r1(expResult.effectiveExp);
 
-        this.sound(this.mob.isBoss ? 'playVictory' : 'playBuy');
+        this.sound('playBuy');      // coins only: the fight's music plays on until the window is closed
 
         this.addLog(
             `🎉 <strong>${this.mob.name}</strong> defeated! <span class="gold-val">+${_fci(goldReward)} Gold</span>, <strong>+${_fc(effExp)} EXP</strong>.`,
