@@ -1,6 +1,6 @@
 // entity.js - Core Stats, 1-Decimal HP/Damage/EXP, Charisma Economy, Per-Slot Inventories, Ranged 2H, Nerfed Shields & 5-Region Enemies
 
-const GAME_VERSION = '0.6.0';
+const GAME_VERSION = '0.6.4';
 
 function round1(val) {
     return Math.round((Number(val) || 0) * 10) / 10;
@@ -1060,23 +1060,6 @@ const REGION_BOSS_IDS = {
 // =========================================================================
 // STANDARDIZED EQUIPMENT CATALOG, INNATE BONUSES & LEVEL SYSTEM
 // =========================================================================
-const LEGACY_TEMPLATE_ID_ALIASES = {
-    short_blade: 'short_sword',
-    broadsword: 'axe',
-    war_mace: 'hammer',
-    duelist_rapier: 'rapier',
-    parrying_dagger: 'dagger',
-    offhand_hatchet: 'axe',
-    runeblade: 'relic_sword',
-    ash_bow: 'composite_bow',
-    greatsword: 'longsword',
-    greataxe: 'great_axe',
-    mystic_staff: 'great_staff',
-    sling: 'hunting_sling',
-    buckler: 'buckler_shield',
-    targe: 'targe_shield'
-};
-
 // Helper builders for Low-Tier, Regional-Focus Mid-Tier, and 6 Build-Combo High-Tier Armors across all 5 Slots & 5 Regions
 const ARMOR_SLOT_PROGRESSION = [
     { slot: 'boots',    category: 'Boots',       handedness: 'Boots',    icon: '🥾', unlockBoss: null,     baseArmor: 2,  baseCost: 15, slotIdx: 0 },
@@ -2575,8 +2558,7 @@ class EquipmentFactory {
         if (typeof templateOrId !== 'string') {
             return templateOrId || BASE_EQUIPMENT_CATALOG[0];
         }
-        const resolvedId = LEGACY_TEMPLATE_ID_ALIASES[templateOrId] || templateOrId;
-        return BASE_EQUIPMENT_CATALOG.find(t => t.templateId === resolvedId) || BASE_EQUIPMENT_CATALOG[0];
+        return BASE_EQUIPMENT_CATALOG.find(t => t.templateId === templateOrId) || BASE_EQUIPMENT_CATALOG[0];
     }
 
     static createItem(templateOrId, region = 'Plains', rng = Math.random, forcedEnhancements = null, customLevel = null) {
@@ -2641,9 +2623,7 @@ class EquipmentFactory {
         EquipmentFactory._uidCounter = (EquipmentFactory._uidCounter || 0) + 1;
         const item = {
             uid: `item_${Date.now()}_${EquipmentFactory._uidCounter}_${Math.floor(rng() * 100000)}`,
-            templateId: typeof templateOrId === 'string' && templateOrId in LEGACY_TEMPLATE_ID_ALIASES && templateOrId === 'ash_bow'
-                ? 'ash_bow' // Preserve templateId check for legacy bow test if queried by 'ash_bow'
-                : tpl.templateId,
+            templateId: tpl.templateId,
             canonicalTemplateId: tpl.templateId,
             baseName: tpl.name,
             regionalBaseName,

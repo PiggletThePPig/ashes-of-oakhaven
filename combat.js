@@ -1039,7 +1039,7 @@ class CombatEngine {
 
     executeSingleWeaponStrike(w, isRangedVolley = false, isSecondaryHand = false, customLabel = null, rng = Math.random, isDoubleStrike = false) {
         const activeW = w || this.player.weapon;
-        this.beat('strike', 'player', { ranged: isRangedVolley, style: typeof GearArt !== 'undefined' ? GearArt.style(activeW && (activeW.item || activeW.weapon || activeW)) : 'swing' });
+        this.beat('strike', 'player', { ranged: isRangedVolley, off: isSecondaryHand, style: typeof GearArt !== 'undefined' ? GearArt.style(activeW && (activeW.item || activeW.weapon || activeW)) : 'swing' });
         const s = this.combatStats;
         const isDouble = Boolean(isDoubleStrike || (customLabel && customLabel.includes('Double')));
         const isCrit = rng() < this.player.critChance;
@@ -1463,7 +1463,7 @@ class CombatEngine {
     }
 
     executeSingleMobStrike(rng = Math.random, isDoubleStrike = false, strikeOverride = null) {
-        this.beat('strike', 'mob', { style: this.stage && this.stage.ranged('mob') ? 'cast' : 'swing' });
+        this.beat('strike', 'mob', { style: this.stage && this.stage.hero2 ? this.stage.weapon('mob') : this.stage && this.stage.ranged('mob') ? 'cast' : 'swing' });
         if (isDoubleStrike) this.mark('mob', 'double', '⚡DOUBLE!', true);
         const s = this.combatStats;
         const isEnemyCrit = (this.mob.critChance > 0) && (rng() < this.mob.critChance);
@@ -1925,7 +1925,7 @@ class CombatEngine {
             : this.player.gainExp(baseExp);
         const effExp = _r1(expResult.effectiveExp);
 
-        this.sound(this.mob.isBoss ? 'playVictory' : 'playBuy');
+        this.sound('playBuy');      // coins only, no victory jingle: the region's own tune takes over as the enemy falls
 
         this.addLog(
             `🎉 <strong>${this.mob.name}</strong> defeated! <span class="gold-val">+${_fci(goldReward)} Gold</span>, <strong>+${_fc(effExp)} EXP</strong>.`,
@@ -1978,7 +1978,6 @@ class CombatEngine {
         }
 
         if (expResult.levelsGained > 0) {
-            this.sound('playQuestFanfare');
             const ptsGained = expResult.statPointsGained || expResult.levelsGained;
             const wizNote = expResult.wizBonusStatPointsGained > 0 ? ` [incl. +${expResult.wizBonusStatPointsGained} from WIZ]` : '';
             this.addLog(
