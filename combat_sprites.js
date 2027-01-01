@@ -440,7 +440,7 @@ class HeroSprite {
         if (anim === 'hit') return with_(o(I[0] - 4, I[1] + (f ? 0 : -1), I[2] - (f ? 25 : 45), f ? -3 : -4, 1, 2, -1), { shut: true, far: [3, f ? 2 : -2], back: 1 });
         if (anim === 'dodge') return with_(o(I[0] - 1, I[1], I[2] + 15, [-5, -9, -4][f], [2, 3, 1][f], [-2, -4, -1][f], [2, 3, 1][f]), { lift: f === 1 ? [1, 0] : [0, 0] });
         if (anim === 'block') return with_(o(I[0] - 4, I[1], I[2] - 10, -1, 1, -3, 2), { far: [6.5, 1], guard: 1 });
-        if (anim === 'cheer') return with_(o(-4.5, -8, f ? 8 : -8, 0, f ? -2 : 0), { far: [5, 6] });
+        if (anim === 'cheer') return with_(o(-6, f ? -8.4 : -7.6, f ? -4 : -12, 0, f ? -1 : 0, -1, 1), { far: [2.5, 7.5] });      // upright, feet planted, near arm raised clear of the head, far hand on the hip
         if (anim === 'stunned') return with_(o(1, 8, 118, f ? -1 : 0, 2 + f, -2, 2), { shut: true, far: [2, 8], back: 1 });
         if (anim === 'death') return with_(o(...[[-1, 5, 60, -2, 1], [1, 6, 90, -3, 4, -2, 2], [2, 7, 110], [2, 7, 150], [2, 7, 165]][f]), { shut: true, fall: [0, 0, 0.8, 1.45, 1.57][f], far: [2, 7] });
         return with_(o(...I), { low: f % 4 >= 2 ? 1 : 0, shut: f === 7 });
@@ -462,13 +462,14 @@ class HeroSprite {
         const legRamp = g.legs ? (/plate_cuisses|vanguard|inquisitor_greaves|skirmisher_tass/.test(GearArt.id(g.legs)) ? GearArt.ramps(g.legs).metal : GearArt.ramps(g.legs).cloth) : [k.pants[0], k.pants[0], k.pants[1]];
         const footRamp = g.feet ? (/iron_greaves|brawler|inquisitor|skirmisher/.test(GearArt.id(g.feet)) ? GearArt.ramps(g.feet).metal : GearArt.ramps(g.feet).leather) : k.shoe;
         const SN = [-4.4, -16 + top], SF = [4, -16.4 + top], reach = ([x, y], [hx, hy], L = 10.6) => { const d = Math.hypot(hx - x, hy - y); return d > L ? [x + (hx - x) * L / d, y + (hy - y) * L / d] : [hx, hy]; };
-        let HN = reach(SN, [SN[0] + P.hx + (two && P.hy < -1 ? 2 : 0), SN[1] + P.hy]), wa = P.wa * Math.PI / 180, along = (d) => [HN[0] + Math.sin(wa) * d, HN[1] - Math.cos(wa) * d];
+        let HN = reach(SN, [SN[0] + P.hx + (two && P.hy < -1 && anim !== 'cheer' ? 2 : 0), SN[1] + P.hy]), wa = P.wa * Math.PI / 180, along = (d) => [HN[0] + Math.sin(wa) * d, HN[1] - Math.cos(wa) * d];
         let HF = P.far ? [SF[0] + P.far[0], SF[1] + P.far[1]] : isShield ? [SF[0] + 7, SF[1] + 6.5] : style === 'punch' ? (anim === 'attack' && f > 1 && f < 5 ? [SF[0] + 3, SF[1] + 3.5] : [SF[0] + 6.5, SF[1] + 1]) : [SF[0] + 3, SF[1] + 8.4];
         // Both hands stay on a two-handed weapon, also when guarding or struck. A twinblade is held by the short grip between its blades
         if (two && (!P.far || P.guard || anim === 'hit')) { const t = along(wid === 'twinblade' ? -2.5 : P.hy < -1 ? -4 : long ? 5.5 : -2.5); HF = reach(SF, t, 11.5); }
         if (held) {                                        // the far hand holds the bow or sling, the near hand draws it. An arrow lies level with the drawing hand, a sling's band above the grip
             HF = aim ? (isBow ? [SF[0] + 8.5, SN[1] + 1.5] : [SF[0] + 8, SF[1] + 5]) : P.far ? HF : [SF[0] + 6, SF[1] + 6]; wa = (aim ? 0 : 22) * Math.PI / 180;
         }
+        if (anim === 'cheer' && (oh || held)) HF = [SF[0] + 6, SF[1] + 6];      // a hand that carries something stays in front instead of on the hip
         const offAngle = (P.off !== undefined ? P.off : anim === 'attack' && f > 1 && f < 5 ? 95 : 48) * Math.PI / 180;
         const wings = () => { if (!k.wings || P.fall) return; const u = [-9, -4, 3, -3][f % 4] * 0.45 - 4; for (const d of [1, -1]) lit('wings', q => { q.poly(['w', 'y1', 'd2'], [d * 2 - 2, -11 + top], [d * 9 - 3, -17 + top + u], [d * 18 - 4, -14 + top + u * 1.4], [d * 14 - 3, -7 + top + u], [d * 8 - 3, -5 + top], [d * 3 - 2, -6 + top]); }); };
         const cloak = () => { if (!g.back) return; const r = GearArt.ramps(g.back), id = GearArt.id(g.back), C = /fortress/.test(id) ? r.metal : r.cloth, sw = P.x * 0.7 + (f % 4 > 1 ? 1 : 0); lit('cloak', q => { q.poly(C, [-6, -19 + top], [3, -19 + top], [2, -2.5], [-4, -2], [-11 - sw, -3]); q.line(BUILD_ACCENT(id) || r.trim, -10 - sw, -4, 1, -3); }); };
@@ -521,8 +522,8 @@ class HeroSprite {
             lit('head', q => {
                 q.ball(0, -18, 6.2, 5.8, [k.skin[0], k.skin[0], k.skin[1]]);
                 if (!closed) {
-                    P.shut ? q.dots('ink', 0, -16, 1, -16, 4, -16, 5, -16) : q.dots('w', 0, -17, 0, -16, 3, -17, 3, -16).dots('ink', 1, -17, 1, -16, 4, -17, 4, -16);
-                    if (player && player.eyesGlow) q.dots('r2', 0, -17, 1, -17, 3, -17, 4, -17);
+                    P.shut ? q.dots('ink', 0, -16, 1, -16, 4, -16, 5, -16) : q.dots('ink', 1, -17, 1, -16, 4, -17, 4, -16);      // the same dark eyes as on the map and in the menus
+                    if (player && player.eyesGlow) q.dots('r2', 1, -17, 4, -17);
                     q.dot(6, -16, k.skin[0]).dots(anim === 'hit' || anim === 'death' ? 'r4' : k.skin[1], 3, -14, 2, -14);
                     if (anim === 'attack' && f > 0 && f < 4) q.dots('w', 2, -14, 3, -14);
                 }
@@ -534,15 +535,15 @@ class HeroSprite {
         };
         const hairBack = () => { if (!(g.head && HeroBattlerRenderer.isItemEnclosedHelm(g.head))) p.part(q => { q.save().move(1, top - 5); HeroSprite.hair(q, k, 'battle', true); q.restore(); }); };
         const raised = !held && P.hy < -3;                 // a weapon swung back passes behind the head
-        const across = HF[0] < SF[0] + 2 ? -1 : 1;         // the far arm reaching back to a two-handed grip keeps its elbow out in front of the chest
+        const across = anim === 'cheer' || HF[0] < SF[0] + 2 ? -1 : 1;         // the far arm reaching back to a two-handed grip keeps its elbow out in front of the chest
         wings(); cloak(); quiver(); hairBack(); leg(false);
         if (raised) weapon();
-        if (held) { arm(SF, HF); if (!aim) { weapon(); fingers(); } } else if (!two) { if (!isShield) offhand(); arm(SF, HF); }
+        if (held) { arm(SF, HF); if (!aim) { weapon(); fingers(); } } else if (!two) { if (!isShield) offhand(); arm(SF, HF, anim === 'cheer' && !oh ? -1 : 1); }
         leg(true); body(); neck(); if (two && P.hy >= -3) { head(); weapon(); arm(SF, HF, across); } else { if (two) arm(SF, HF, across); head(); }
         if (aim) { weapon(); fingers(); }                  // a drawn string passes in front of the chest
         if (isShield) offhand();
         if (!raised && !two && !held) weapon();
-        arm(SN, HN, aim && HN[1] < SN[1] && HN[0] < SN[0] + 3 ? -1 : 1);      // drawing to the cheek lifts the elbow behind
+        arm(SN, HN, anim === 'cheer' || (aim && HN[1] < SN[1] && HN[0] < SN[0] + 3) ? -1 : 1);      // drawing to the cheek lifts the elbow behind
         if (g.ring) p.dot(Math.floor(HF[0]), Math.floor(HF[1]), light === 'ring' ? 'w' : GearArt.ramps(g.ring).trim);
         p.outline(light === 'all' ? 'y2' : 'ink');
         const tip = HeroSprite.TIP[wid] || 12, off = P.off !== undefined;
@@ -567,10 +568,10 @@ class HeroSprite {
     }
 
     // One finished frame, feet at (OX, OY)
-    static W = 72; static H = 60; static OX = 32; static OY = 50;
+    static W = 72; static H = 66; static OX = 32; static OY = 56;
     static paint(player, view, anim, f, light = null) {
         const k = HeroSprite.kit(player), g = k.gear, mh = g.mainHand, oh = g.offHand, style = GearArt.style(mh);
-        const P = HeroSprite.pose(anim, f, style), p = new Px(HeroSprite.W, HeroSprite.H, HeroSprite.OX, HeroSprite.OY), side = view === 'side', up = view === 'up';
+        const P0 = HeroSprite.pose(anim, f, style), P = { ...P0, bob: P0.bob - 5 }, /* same height and proportions as the battle figure */ p = new Px(HeroSprite.W, HeroSprite.H, HeroSprite.OX, HeroSprite.OY), side = view === 'side', up = view === 'up';
         const wid = GearArt.id(mh), wr = GearArt.ramps(mh), isArrows = !!oh && HeroBattlerRenderer.isItemArrows(oh), isShield = !!oh && HeroBattlerRenderer.isItemShield(oh);
         p.move(P.x, 0);
         if (P.fall) p.move(8 * P.fall / 1.57, -4 * P.fall / 1.57).turn(-P.fall);
@@ -594,16 +595,16 @@ class HeroSprite {
         const legs = () => {
             for (const i of side ? [1, 0] : [0, 1]) {
                 const dx = side ? P.legs[i] : 0, lift = P.lift[i] + (!side && anim === 'walk' && [f % 4 === 1, f % 4 === 3][i] ? 2 : 0), hx = side ? (i ? 0.5 : -0.5) : (i ? 2 : -2);
-                lit('trousers', q => q.limb(legRamp, [hx, -6 + top * 0.5, 1.9], [hx + dx * 0.9, -2.5 - lift, 1.7]));
+                lit('trousers', q => q.limb(legRamp, [hx, -6 + top * 0.5, 2.3], [hx + dx * 0.9, -2.5 - lift, 1.8]));
                 lit('boots', q => { const x = hx + dx; q.rect(footRamp, x - 2, -3 - lift, side ? 5 : 4, 3); if (g.feet && BUILD_ACCENT(GearArt.id(g.feet))) q.line(BUILD_ACCENT(GearArt.id(g.feet)), x - 2, -3 - lift, x + 1, -3 - lift); });
             }
         };
-        const SH = side ? [-0.5, -12.2 + top] : [-4.1, -12.2 + top], FS = side ? [1.5, -12.2 + top] : [4.1, -12.2 + top], len = 6;
+        const SH = side ? [-0.5, -11.6 + top] : [-4.8, -11.6 + top], FS = side ? [1.5, -11.6 + top] : [4.8, -11.6 + top], len = 8;
         const hand = (S, a, dir) => [S[0] + Math.sin(a) * len * dir, S[1] + Math.cos(a) * len];
         const armAng = side ? P.near : P.near * 0.55, farAng = side ? P.far : P.far * 0.55;
         const nearHand = hand(SH, armAng, side ? 1 : -1), farHand = hand(FS, farAng, 1);
         // Elbows fold backward from the side, and outward from the front and back
-        const arm = (S, H) => p.part(q => { const E = HeroSprite.elbow(S, H, 3.3, side ? 1 : (S[0] < 0) === (H[1] >= S[1]) ? 1 : -1); q.limb(sleeve, [...S, 2], [...E, 1.6]); q.limb(sleeve, [...E, 1.6], [...H, 1.3]); q.ball(H[0], H[1], 1.6, 1.6, k.skin); });
+        const arm = (S, H) => p.part(q => { const E = HeroSprite.elbow(S, H, 4.3, side ? 1 : (S[0] < 0) === (H[1] >= S[1]) ? 1 : -1); q.limb(sleeve, [...S, 2], [...E, 1.6]); q.limb(sleeve, [...E, 1.6], [...H, 1.3]); q.ball(H[0], H[1], 1.9, 1.8, k.skin); });
         const isBow = style === 'shoot' || style === 'sling';      // held in the far hand
         const weapon = () => {
             if (!mh || wid === 'fists') return;
@@ -622,14 +623,14 @@ class HeroSprite {
             else lit('offHand', q => q.at(farHand[0], farHand[1], (side ? 50 : 25) * Math.PI / 180, z => GearArt.weapon(z, GearArt.id(oh), GearArt.ramps(oh))));
         };
         const body = () => lit('chest', q => {
-            q.poly(torso, [-4, -14 + top], [4, -14 + top], [4.5, -9 + top], [4, -5 + top], [-4, -5 + top], [-4.5, -9 + top]);
-            if (robe) { q.poly(cr.cloth, [-4, -7 + top], [4, -7 + top], [5.5, -2], [-5.5, -2]); if (!up) q.line(BUILD_ACCENT(cid) || cr.trim, side ? 2 : -0.5, -13 + top, side ? 3 : -0.5, -3); }
-            if (!g.chest && !up) q.dots(k.shirt[0], side ? 2 : -1, -13 + top, side ? 3 : 0, -13 + top);
+            const bw = side ? 4.5 : 5.2; q.poly(torso, [-bw + 1, -14 + top], [bw - 1, -14 + top], [bw, -11.5 + top], [4, -3 + top], [-4, -3 + top], [-bw, -11.5 + top]);
+            if (robe) { q.poly(cr.cloth, [-4, -4.5 + top], [4, -4.5 + top], [6, -2], [-6, -2]); if (!up) q.line(BUILD_ACCENT(cid) || cr.trim, side ? 2 : -0.5, -13 + top, side ? 3 : -0.5, -3); }
+            if (!g.chest && !up) q.dots(k.shirt[0], side ? 2 : -1, -12 + top, side ? 3 : 0, -12 + top).dots(k.shirt[2], side ? 2 : 0, -9 + top, side ? 2 : 0, -8 + top, -2, -5 + top, 0, -5 + top);
             if (plate) { q.ball(side ? 0 : -4.5, -12.5 + top, 2.6, 2, cr.metal); if (!side) q.ball(4.5, -12.5 + top, 2.6, 2, cr.metal); if (!up) q.dots(BUILD_ACCENT(cid) || cr.trim, side ? 2 : -1, -11 + top, side ? 2 : 0, -11 + top, side ? 2 : -1, -10 + top, side ? 2 : 0, -10 + top); }
-            else if (g.chest && !robe && !up) q.line(BUILD_ACCENT(cid) || cr.trim, -4, -13 + top, 3, -8 + top);
-            if (!robe) { q.rect('e8', -4, -7 + top, 8, 2); if (!up) q.dots(k.buckle, side ? 2 : -1, -7 + top, side ? 2 : 0, -7 + top, side ? 2 : -1, -6 + top, side ? 2 : 0, -6 + top); }
+            else if (g.chest && !robe && !up) q.line(BUILD_ACCENT(cid) || cr.trim, -4, -12 + top, 3, -6 + top);
+            if (!robe) { q.rect('e8', -4, -4.5 + top, 8, 2); if (!up) q.dots(k.buckle, side ? 2 : -1, -5 + top, side ? 3 : 0, -5 + top, side ? 2 : -1, -4 + top, side ? 3 : 0, -4 + top); }
         });
-        const amulet = () => { if (g.neck && !up) lit('amulet', q => { const x = side ? 2 : -1; q.dots(GearArt.ramps(g.neck).trim, x - 1, -14 + top, x + 2, -14 + top).dots(BUILD_ACCENT(GearArt.id(g.neck)) || GearArt.ramps(g.neck).gem, x, -13 + top, x + 1, -13 + top, x, -12 + top, x + 1, -12 + top); }); };
+        const amulet = () => { if (g.neck && !up) lit('amulet', q => { const x = side ? 2 : -1; q.dots(GearArt.ramps(g.neck).trim, x - 1, -13 + top, x + 2, -13 + top).dots(BUILD_ACCENT(GearArt.id(g.neck)) || GearArt.ramps(g.neck).gem, x, -12 + top, x + 1, -12 + top, x, -11 + top, x + 1, -11 + top); }); };
         const collar = () => { if (g.back && !up) lit('cloak', q => { const r = GearArt.ramps(g.back); q.poly(r.cloth, [-5, -15 + top], [5, -15 + top], [3.5, -12.5 + top], [-3.5, -12.5 + top]); }); };
         const ring = () => { if (g.ring) p.dot(Math.floor(farHand[0]), Math.floor(farHand[1]), light === 'ring' ? 'w' : GearArt.ramps(g.ring).trim); };
         const head = () => {
@@ -1814,7 +1815,7 @@ Object.assign(HeroBattlerRenderer, {
         ctx.clearRect(0, 0, w, h);
         const bare = Object.assign({}, player, { equipment: null, gear: Object.assign({}, HeroBattlerRenderer.getGearSlots(player), { mainHand: null, offHand: null }), canFly: false });
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(HeroSprite.frame(bare, 'down', 'idle', 0), HeroSprite.OX - 11, HeroSprite.OY - 28, 22, 22, 0, 0, w, h);
+        ctx.drawImage(HeroSprite.frame(bare, 'down', 'idle', 0), HeroSprite.OX - 11, HeroSprite.OY - 33, 22, 22, 0, 0, w, h);
     }
 });
 

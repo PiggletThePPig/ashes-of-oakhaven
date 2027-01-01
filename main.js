@@ -1,6 +1,6 @@
 // main.js - Game Controller, 5-Region Progression, Goodman & Town Shops, Equipment UI, Shrines, Corpses & Admin Panel
 
-const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.3';
+const CURRENT_GAME_VERSION = (typeof GAME_VERSION !== 'undefined') ? GAME_VERSION : '0.6.4';
 const SAVE_STORAGE_KEY = 'ashes_of_oakhaven_save_v1';
 const SAVE_SHOPS_STORAGE_KEY = 'ashes_of_oakhaven_shops_v1';
 
@@ -6003,8 +6003,8 @@ class GameController {
             const invHeroCanvas = this.inventoryPaperdollPane.querySelector('#inv-paperdoll-hero-canvas');
             // Click areas in sprite pixels, measured from between the hero's feet
             const spriteHotspots = {
-                head: [-8, -31, 8, -18], amulet: [-3, -18, 3, -15], chest: [-6, -15, 6, -8], trousers: [-6, -8, 6, -4], boots: [-7, -4, 7, 2],
-                cloak: [6, -20, 13, -13], offHand: [6, -13, 17, 0], ring: [6, -17, 11, -13], mainHand: [-22, -24, -8, -2]
+                head: [-8, -36, 8, -20], amulet: [-3, -20, 3, -16], chest: [-6, -16, 6, -9], trousers: [-6, -9, 6, -4], boots: [-7, -4, 7, 2],
+                cloak: [6, -25, 13, -21], offHand: [6, -17, 17, -2], ring: [6, -21, 11, -17], mainHand: [-22, -27, -8, -4]
             };
 
             const redrawPaperdollHero = (hoverSlot = null) => {
@@ -6020,8 +6020,8 @@ class GameController {
                 }
                 // Largest whole-number enlargement that fits, so every pixel stays square
                 const wide = p.equipment && (p.equipment.mainHand || p.equipment.offHand) || p.canFly;
-                const k = Math.max(1, Math.floor(Math.min(targetW / (wide ? 46 : 28), targetH / 42)));
-                const footX = Math.round(targetW / 2), footY = Math.round(targetH / 2 + 17 * k);
+                const k = Math.max(1, Math.floor(Math.min(targetW / (wide ? 46 : 28), targetH / 44)));
+                const footX = Math.round(targetW / 2), footY = Math.round(targetH / 2 + 18 * k);
                 invStageEl.querySelectorAll('.paperdoll-hotspot[data-pd-slot]').forEach(hs => {
                     const b = spriteHotspots[hs.getAttribute('data-pd-slot')];
                     if (!b) return;
